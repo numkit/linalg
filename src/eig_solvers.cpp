@@ -12,6 +12,7 @@
 #include <keel/complex.h>
 #include <keel/linalg.h>
 #include <keel/math.h>
+#include <keel/vmath.h>
 #include <numkit/linalg/eig.hpp>
 #include "linalg_detail.hpp"
 
@@ -53,29 +54,23 @@ Value poly_of_matrix(const Value &A, keel::Allocator *mr)
 
     Value evals = eig_general_values(A, mr);
     keel::ArenaTemp scratch = keel::get_scratch(mr);
+    const keel::ArrayRef<keel::c64> evView = evals.viewComplex(scratch);
     keel::Array<keel::c64> coeff(n + 1, keel::c64(0.0, 0.0), scratch.allocator());
     coeff[0] = keel::c64(1.0, 0.0);
     for (keel::usize k = 0; k < n; ++k) {
-        const keel::c64 lam = evals.isComplex()
-                                ? evals.complexData()[k]
-                                : keel::c64(evals.elemAsDouble(k), 0.0);
+        const keel::c64 lam = evView[k];
         for (keel::usize j = k + 1; j >= 1; --j) {
             coeff[j] -= lam * coeff[j - 1];
         }
     }
 
     if (!A.isComplex()) {
-        auto out = Value::matrix(1, n + 1, ValueType::DOUBLE, mr);
-        keel::f64 *c = out.doubleDataMut();
-        for (keel::usize j = 0; j <= n; ++j)
-            c[j] = coeff[j].real();
+        auto out = Value::matrixUninit(1, n + 1, ValueType::DOUBLE, mr);
+        keel::vmath::real(coeff.data(), out.doubleDataMut(), n + 1);
         return detail::narrowDoubleToSingleIf(out, wantSingle, mr);
     }
 
-    auto out = Value::complexMatrix(1, n + 1, mr);
-    keel::c64 *c = out.complexDataMut();
-    for (keel::usize j = 0; j <= n; ++j)
-        c[j] = coeff[j];
+    auto out = Value::fromRow(coeff.as_ref(), mr);
     if (wantSingle) out.setSingleComplex(true);
     return detail::narrow_if_real(out, mr);
 }
@@ -240,18 +235,12 @@ eig_general_VD(const Value &A, keel::Allocator *mr)
     Value Aw = detail::widenSingleToDouble(A, mr);
 
     keel::ArenaTemp scratch = keel::get_scratch(mr);
-    keel::Array<keel::c64> Ac(n * n, scratch.allocator());
-    if (Aw.isComplex()) {
-        keel::copy(Aw.complexData(), Aw.complexData() + n * n, Ac.begin());
-    } else {
-        const keel::f64 *ad = Aw.doubleData();
-        for (keel::usize i = 0; i < n * n; ++i) Ac[i] = keel::c64(ad[i], 0.0);
-    }
+    const keel::MatRef<keel::c64> AcMat = Aw.viewMatComplex(scratch);
 
     keel::Array<keel::c64> Uc(n * n, scratch.allocator());
     keel::Array<keel::c64> Tc(n * n, scratch.allocator());
     if (!keel::linalg::schur_complex(
-            keel::MatRef<keel::c64>(Ac.as_ref(), n, n),
+            AcMat,
             keel::MutMatRef<keel::c64>({Uc.data(), n * n}, n, n),
             keel::MutMatRef<keel::c64>({Tc.data(), n * n}, n, n),
             mr).is_ok()) {
@@ -298,18 +287,14 @@ eig_general_VD(const Value &A, keel::Allocator *mr)
     for (keel::usize k = 0; k < n; ++k) Dd[k + k * n] = evals[k];
 
     if (!Aw.isComplex()) {
-        keel::f64 aMax = 0.0;
-        for (keel::usize i = 0; i < n * n; ++i)
-            aMax = keel::max(aMax, keel::abs(Ac[i].real()));
+        const keel::f64 aMax = keel::vmath::abs_max(Aw.doubleData(), n * n);
         const keel::f64 tol = 64.0 * keel::as<keel::f64>(n) *
                            keel::Limits<keel::f64>::kEpsilon * (1.0 + aMax);
         if (cleanRealSpectrum(Vd, Dd, n, tol, false)) {
-            auto Vr = Value::matrix(n, n, ValueType::DOUBLE, mr);
-            auto Dr = Value::matrix(n, n, ValueType::DOUBLE, mr);
-            for (keel::usize i = 0; i < n * n; ++i) {
-                Vr.doubleDataMut()[i] = Vd[i].real();
-                Dr.doubleDataMut()[i] = Dd[i].real();
-            }
+            auto Vr = Value::matrixUninit(n, n, ValueType::DOUBLE, mr);
+            auto Dr = Value::matrixUninit(n, n, ValueType::DOUBLE, mr);
+            keel::vmath::real(Vd, Vr.doubleDataMut(), n * n);
+            keel::vmath::real(Dd, Dr.doubleDataMut(), n * n);
             return keel::make_tuple(
                 detail::narrowDoubleToSingleIf(Vr, wantSingle, mr),
                 detail::narrowDoubleToSingleIf(Dr, wantSingle, mr));
@@ -333,18 +318,15 @@ bool isSymmetricApprox(const Value &A, keel::f64 tol)
     const keel::usize m = keel::as<keel::usize>(A.dims().dim(0));
     const keel::usize n = keel::as<keel::usize>(A.dims().dim(1));
     if (m != n) return false;
-    keel::f64 aMax = 1.0;
-    for (keel::usize idx = 0; idx < n * n; ++idx) {
-        const keel::f64 v = keel::abs(A.elemAsDouble(idx));
-        if (v > aMax) aMax = v;
-    }
+    if (n == 0) return true;
+    keel::ArenaTemp scratch = keel::get_scratch();
+    const keel::ArrayRef<keel::f64> ad = A.viewDouble(scratch);
+    const keel::f64 aMax = keel::max(1.0, keel::vmath::abs_max(ad.data(), n * n));
     const keel::f64 thresh = tol * aMax;
     for (keel::usize i = 0; i < n; ++i)
         for (keel::usize j = i + 1; j < n; ++j) {
-            const keel::f64 aij = A.elemAsDouble(i + j * m);
-            const keel::f64 aji = A.elemAsDouble(j + i * m);
-            const keel::f64 d = keel::abs(aij - aji);
-            if (d > thresh) return false;
+            if (keel::abs(ad[i + j * m] - ad[j + i * m]) > thresh)
+                return false;
         }
     return true;
 }

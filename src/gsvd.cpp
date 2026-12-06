@@ -46,15 +46,9 @@ Value gsvd_values(const Value &A, const Value &B, keel::Allocator *mr)
 
     if (Ac.isComplex() || Bc.isComplex()) {
         keel::ArenaTemp scratch = keel::get_scratch(mr);
-        keel::Array<keel::c64> Abuf(m * n, scratch.allocator());
-        keel::Array<keel::c64> Bbuf(p * n, scratch.allocator());
-        for (keel::usize i = 0; i < m * n; ++i)
-            Abuf[i] = Ac.isComplex() ? Ac.complexData()[i] : keel::c64(Ac.doubleData()[i], 0.0);
-        for (keel::usize i = 0; i < p * n; ++i)
-            Bbuf[i] = Bc.isComplex() ? Bc.complexData()[i] : keel::c64(Bc.doubleData()[i], 0.0);
         (void)keel::linalg::gsvd_values(
-            keel::MatRef<keel::c64>(Abuf.as_ref(), m, n),
-            keel::MatRef<keel::c64>(Bbuf.as_ref(), p, n),
+            Ac.viewMatComplex(scratch),
+            Bc.viewMatComplex(scratch),
             keel::MutArrayRef<keel::f64>(sigmas.doubleDataMut(), num_vals),
             mr);
     } else {
@@ -103,19 +97,12 @@ keel::Tuple<Value, Value, Value, Value, Value> gsvd(const Value &A, const Value 
 
     if (Ac.isComplex() || Bc.isComplex()) {
         keel::ArenaTemp scratch = keel::get_scratch(mr);
-        keel::Array<keel::c64> Abuf(m * n, scratch.allocator());
-        keel::Array<keel::c64> Bbuf(p * n, scratch.allocator());
-        for (keel::usize i = 0; i < m * n; ++i)
-            Abuf[i] = Ac.isComplex() ? Ac.complexData()[i] : keel::c64(Ac.doubleData()[i], 0.0);
-        for (keel::usize i = 0; i < p * n; ++i)
-            Bbuf[i] = Bc.isComplex() ? Bc.complexData()[i] : keel::c64(Bc.doubleData()[i], 0.0);
-
         auto U = Value::complexMatrix(m, m, mr);
         auto V = Value::complexMatrix(p, n, mr);
         auto X = Value::complexMatrix(n, n, mr);
         (void)keel::linalg::gsvd_full(
-            keel::MatRef<keel::c64>(Abuf.as_ref(), m, n),
-            keel::MatRef<keel::c64>(Bbuf.as_ref(), p, n),
+            Ac.viewMatComplex(scratch),
+            Bc.viewMatComplex(scratch),
             keel::MutMatRef<keel::c64>({U.complexDataMut(), m * m}, m, m),
             keel::MutMatRef<keel::c64>({V.complexDataMut(), p * n}, p, n),
             keel::MutMatRef<keel::c64>({X.complexDataMut(), n * n}, n, n),

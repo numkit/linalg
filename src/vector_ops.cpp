@@ -3,6 +3,7 @@
 // cross / dot / kron â€” implementations and engine adapters.
 // Migrated from toolboxes/builtin/src/language/arrays/matrix.cpp.
 
+#include <keel/arena.h>
 #include <keel/core.h>
 #include <keel/math.h>
 #include <keel/format.h>
@@ -10,10 +11,9 @@
 #include <keel/complex.h>
 #include <keel/vmath.h>
 #include <numkit/linalg/vector_ops.hpp>
+#include <numkit/ops/coercions.hpp>
 #include <numkit/ops/parallel_for.hpp>
 
-// Compute-only TU: Value substrate + Error, no engine. The cross/dot/kron
-// builtins (CallContext wrappers) live in vector_ops_reg.cpp.
 #include <numkit/value/value.hpp>
 #include <numkit/value/error.hpp>
 #include <numkit/value/value_type.hpp>
@@ -21,35 +21,21 @@
 
 namespace numkit::linalg {
 
-// Narrow a DOUBLE workspace to an integer class with MATLAB's saturating
-// round-half-away-from-zero cast (mirrors core's castConcatToInteger). Used
-// by kron to preserve the integer class of integer operands.
 static Value narrowKronToInteger(const Value &d, ValueType vt,
                                  keel::Allocator *mr)
 {
-    const auto &dd = d.dims();
-    Value r = Value::matrix(dd.rows(), dd.cols(), vt, mr);
+    Value r = Value::matrixUninit(d.dims().rows(), d.dims().cols(), vt, mr);
     const keel::usize n = d.numel();
     const keel::f64 *src = d.doubleData();
-    auto fill = [&](auto *dst) {
-        using T = keel::RemovePointer<keel::Decay<decltype(dst)>>;
-        const keel::f64 lo = keel::as<keel::f64>(keel::Limits<T>::kMin);
-        const keel::f64 hi = keel::as<keel::f64>(keel::Limits<T>::kMax);
-        for (keel::usize i = 0; i < n; ++i) {
-            keel::f64 v = keel::round(src[i]);
-            if (v < lo) v = lo; else if (v > hi) v = hi;
-            dst[i] = static_cast<T>(v);
-        }
-    };
     switch (vt) {
-    case ValueType::INT8:   fill(r.int8DataMut());   break;
-    case ValueType::INT16:  fill(r.int16DataMut());  break;
-    case ValueType::INT32:  fill(r.int32DataMut());  break;
-    case ValueType::INT64:  fill(r.int64DataMut());  break;
-    case ValueType::UINT8:  fill(r.uint8DataMut());  break;
-    case ValueType::UINT16: fill(r.uint16DataMut()); break;
-    case ValueType::UINT32: fill(r.uint32DataMut()); break;
-    case ValueType::UINT64: fill(r.uint64DataMut()); break;
+    case ValueType::INT8:   keel::vmath::convert_saturate_round<keel::i8>(src, r.int8DataMut(), n);   break;
+    case ValueType::INT16:  keel::vmath::convert_saturate_round<keel::i16>(src, r.int16DataMut(), n); break;
+    case ValueType::INT32:  keel::vmath::convert_saturate_round<keel::i32>(src, r.int32DataMut(), n); break;
+    case ValueType::INT64:  keel::vmath::convert_saturate_round<keel::i64>(src, r.int64DataMut(), n); break;
+    case ValueType::UINT8:  keel::vmath::convert_saturate_round<keel::u8>(src, r.uint8DataMut(), n);  break;
+    case ValueType::UINT16: keel::vmath::convert_saturate_round<keel::u16>(src, r.uint16DataMut(), n); break;
+    case ValueType::UINT32: keel::vmath::convert_saturate_round<keel::u32>(src, r.uint32DataMut(), n); break;
+    case ValueType::UINT64: keel::vmath::convert_saturate_round<keel::u64>(src, r.uint64DataMut(), n); break;
     default: break;
     }
     return r;
@@ -110,13 +96,7 @@ static ValueType crossIntegerClass(const Value &a, const Value &b)
 // as-is. Used for the lenient double-output cross path.
 static Value crossToDouble(const Value &v, keel::Allocator *mr)
 {
-    if (v.type() == ValueType::DOUBLE) return v;
-    const auto &d = v.dims();
-    Value r = Value::matrix(d.rows(), d.cols(), ValueType::DOUBLE, mr);
-    const keel::usize n = v.numel();
-    keel::f64 *dst = r.doubleDataMut();
-    for (keel::usize i = 0; i < n; ++i) dst[i] = v.elemAsDouble(i);
-    return r;
+    return ops::toDoubleArray(v, mr);
 }
 
 // Integer-class cross product with MATLAB's per-operation saturating integer
@@ -297,86 +277,46 @@ Value dot(const Value &a, const Value &b, keel::Allocator *mr)
     // complex (per-column for matrices). The real path below drops to scalar
     // doubles via elemAsDouble, which would discard the imaginary part.
     if (a.type() == ValueType::COMPLEX || b.type() == ValueType::COMPLEX) {
-        const bool aCx = (a.type() == ValueType::COMPLEX);
-        const bool bCx = (b.type() == ValueType::COMPLEX);
-        if (aCx && bCx) {
-            const keel::c64 *pa = a.complexData();
-            const keel::c64 *pb = b.complexData();
-            // MATLAB dot(a, b) = sum(conj(a) .* b) == dot_conj(b, a)
-            if (isVector)
-                return Value::complexScalar(keel::vmath::dot_conj<keel::c64>(pb, pa, a.numel()), mr);
-            Value out = Value::matrixUninit(1, W, ValueType::COMPLEX, mr);
-            keel::c64 *od = out.complexDataMut();
-            const keel::usize thresh = (H * W >= 32768u && W >= 2u) ? 2u : (W + 1u);
-            numkit::detail::parallel_for(W, thresh,
-                [=](keel::usize j0, keel::usize j1) {
-                    for (keel::usize j = j0; j < j1; ++j)
-                        od[j] = keel::vmath::dot_conj<keel::c64>(pb + j * H, pa + j * H, H);
-                }, numkit::detail::kElementwiseMaxWorkers);
-            return out;
-        }
-        auto getA = [&](keel::usize i) {
-            return aCx ? a.complexData()[i] : keel::c64(a.elemAsDouble(i), 0.0);
-        };
-        auto getB = [&](keel::usize i) {
-            return bCx ? b.complexData()[i] : keel::c64(b.elemAsDouble(i), 0.0);
-        };
-        if (isVector) {
-            keel::c64 s(0.0, 0.0);
-            for (keel::usize i = 0; i < a.numel(); ++i)
-                s += keel::conj(getA(i)) * getB(i);
-            return Value::complexScalar(s, mr);
-        }
-        Value out = Value::matrix(1, W, ValueType::COMPLEX, mr);
-        keel::c64 *od = out.complexDataMut();
-        for (keel::usize j = 0; j < W; ++j) {
-            keel::c64 s(0.0, 0.0);
-            for (keel::usize i = 0; i < H; ++i)
-                s += keel::conj(getA(j * H + i)) * getB(j * H + i);
-            od[j] = s;
-        }
-        return out;
-    }
-
-    if (a.type() == ValueType::DOUBLE && b.type() == ValueType::DOUBLE) {
-        const keel::f64 *pa = a.doubleData();
-        const keel::f64 *pb = b.doubleData();
+        keel::ArenaTemp scratch = keel::get_scratch(mr);
+        const keel::ArrayRef<keel::c64> av = a.viewComplex(scratch);
+        const keel::ArrayRef<keel::c64> bv = b.viewComplex(scratch);
+        const keel::c64 *pa = av.data();
+        const keel::c64 *pb = bv.data();
         if (isVector)
-            return Value::scalar(keel::vmath::dot<keel::f64>(pa, pb, a.numel()), mr);
-        Value out = Value::matrixUninit(1, W, ValueType::DOUBLE, mr);
-        keel::f64 *od = out.doubleDataMut();
-        const keel::usize thresh = (H * W >= 65536u && W >= 2u) ? 2u : (W + 1u);
+            return Value::complexScalar(keel::vmath::dot_conj<keel::c64>(pb, pa, a.numel()), mr);
+        Value out = Value::matrixUninit(1, W, ValueType::COMPLEX, mr);
+        keel::c64 *od = out.complexDataMut();
+        const keel::usize thresh = (H * W >= 32768u && W >= 2u) ? 2u : (W + 1u);
         numkit::detail::parallel_for(W, thresh,
             [=](keel::usize j0, keel::usize j1) {
                 for (keel::usize j = j0; j < j1; ++j)
-                    od[j] = keel::vmath::dot<keel::f64>(pa + j * H, pb + j * H, H);
+                    od[j] = keel::vmath::dot_conj<keel::c64>(pb + j * H, pa + j * H, H);
             }, numkit::detail::kElementwiseMaxWorkers);
         return out;
     }
 
-    if (isVector) {
-        keel::f64 s = 0.0;
-        for (keel::usize i = 0; i < a.numel(); ++i)
-            s += a.elemAsDouble(i) * b.elemAsDouble(i);
-        return Value::scalar(s, mr);
-    }
-    // Matrices: per-column dot (sum along dim 1) -> 1 x W row vector,
-    // matching MATLAB (the previous code flattened everything to a scalar).
-    Value out = Value::matrix(1, W, ValueType::DOUBLE, mr);
+    keel::ArenaTemp scratch = keel::get_scratch(mr);
+    const keel::ArrayRef<keel::f64> av = a.viewDouble(scratch);
+    const keel::ArrayRef<keel::f64> bv = b.viewDouble(scratch);
+    const keel::f64 *pa = av.data();
+    const keel::f64 *pb = bv.data();
+    if (isVector)
+        return Value::scalar(keel::vmath::dot<keel::f64>(pa, pb, a.numel()), mr);
+    Value out = Value::matrixUninit(1, W, ValueType::DOUBLE, mr);
     keel::f64 *od = out.doubleDataMut();
-    for (keel::usize j = 0; j < W; ++j) {
-        keel::f64 s = 0.0;
-        for (keel::usize i = 0; i < H; ++i)
-            s += a.elemAsDouble(j * H + i) * b.elemAsDouble(j * H + i);
-        od[j] = s;
-    }
+    const keel::usize thresh = (H * W >= 65536u && W >= 2u) ? 2u : (W + 1u);
+    numkit::detail::parallel_for(W, thresh,
+        [=](keel::usize j0, keel::usize j1) {
+            for (keel::usize j = j0; j < j1; ++j)
+                od[j] = keel::vmath::dot<keel::f64>(pa + j * H, pb + j * H, H);
+        }, numkit::detail::kElementwiseMaxWorkers);
     return out;
 }
 
 Value dot(const Value &a, const Value &b, keel::i32 dim, keel::Allocator *mr)
 {
     if (dim == 0)
-        return dot(a, b, mr);   // default (vector â†’ scalar, matrix â†’ per-column)
+        return dot(a, b, mr);   // default (vector → scalar, matrix → per-column)
     if (dim != 1 && dim != 2)
         throw Error("dot: dim must be 1 or 2",
                      0, 0, "dot", "", "numkit:dot:badDim");
@@ -389,59 +329,48 @@ Value dot(const Value &a, const Value &b, keel::i32 dim, keel::Allocator *mr)
                      0, 0, "dot", "", "numkit:dot:rank");
 
     const keel::usize H = a.dims().rows(), W = a.dims().cols();
-    // sum(conj(A).*B, dim): dim 1 â†’ 1xW (down columns), dim 2 â†’ Hx1 (across rows).
     const keel::usize outR = (dim == 1) ? 1 : H;
     const keel::usize outC = (dim == 1) ? W : 1;
     const bool cplx = (a.type() == ValueType::COMPLEX || b.type() == ValueType::COMPLEX);
 
+    keel::ArenaTemp scratch = keel::get_scratch(mr);
     if (cplx) {
-        const bool aCx = (a.type() == ValueType::COMPLEX);
-        const bool bCx = (b.type() == ValueType::COMPLEX);
-        auto getA = [&](keel::usize i) { return aCx ? a.complexData()[i] : keel::c64(a.elemAsDouble(i), 0.0); };
-        auto getB = [&](keel::usize i) { return bCx ? b.complexData()[i] : keel::c64(b.elemAsDouble(i), 0.0); };
-        Value out = Value::matrix(outR, outC, ValueType::COMPLEX, mr);
+        const keel::ArrayRef<keel::c64> av = a.viewComplex(scratch);
+        const keel::ArrayRef<keel::c64> bv = b.viewComplex(scratch);
+        Value out = Value::matrixUninit(outR, outC, ValueType::COMPLEX, mr);
         keel::c64 *od = out.complexDataMut();
-        if (dim == 1)
-            for (keel::usize j = 0; j < W; ++j) {
-                keel::c64 s(0.0, 0.0);
-                for (keel::usize i = 0; i < H; ++i) s += keel::conj(getA(j * H + i)) * getB(j * H + i);
-                od[j] = s;
-            }
-        else
+        if (dim == 1) {
+            for (keel::usize j = 0; j < W; ++j)
+                od[j] = keel::vmath::dot_conj<keel::c64>(bv.data() + j * H, av.data() + j * H, H);
+        } else {
             for (keel::usize i = 0; i < H; ++i) {
                 keel::c64 s(0.0, 0.0);
-                for (keel::usize j = 0; j < W; ++j) s += keel::conj(getA(j * H + i)) * getB(j * H + i);
+                for (keel::usize j = 0; j < W; ++j) s += keel::conj(av[j * H + i]) * bv[j * H + i];
                 od[i] = s;
             }
+        }
         return out;
     }
 
-    Value out = Value::matrix(outR, outC, ValueType::DOUBLE, mr);
+    const keel::ArrayRef<keel::f64> av = a.viewDouble(scratch);
+    const keel::ArrayRef<keel::f64> bv = b.viewDouble(scratch);
+    Value out = Value::matrixUninit(outR, outC, ValueType::DOUBLE, mr);
     keel::f64 *od = out.doubleDataMut();
-    if (dim == 1)
-        for (keel::usize j = 0; j < W; ++j) {
-            keel::f64 s = 0.0;
-            for (keel::usize i = 0; i < H; ++i) s += a.elemAsDouble(j * H + i) * b.elemAsDouble(j * H + i);
-            od[j] = s;
-        }
-    else
+    if (dim == 1) {
+        for (keel::usize j = 0; j < W; ++j)
+            od[j] = keel::vmath::dot<keel::f64>(av.data() + j * H, bv.data() + j * H, H);
+    } else {
         for (keel::usize i = 0; i < H; ++i) {
             keel::f64 s = 0.0;
-            for (keel::usize j = 0; j < W; ++j) s += a.elemAsDouble(j * H + i) * b.elemAsDouble(j * H + i);
+            for (keel::usize j = 0; j < W; ++j) s += av[j * H + i] * bv[j * H + i];
             od[i] = s;
         }
+    }
     return out;
 }
 
 Value kron(const Value &a, const Value &b, keel::Allocator *mr)
 {
-    // Class contract probed R2025b (probe66/67): cell/struct reject
-    // (numeric, char or logical only); 3-D rejects; integers combine
-    // only with the SAME integer class or a real double SCALAR (any
-    // single with an integer â€” even a scalar â€” and any non-scalar
-    // double is mixedClasses); EMPTY operands reject with the
-    // reference's internal badsubscript diagnostic; char/logical widen
-    // to double codes; otherwise single contagion.
     for (const Value *v : {&a, &b}) {
         const ValueType t = v->type();
         if (t == ValueType::CELL || t == ValueType::STRUCT
@@ -474,66 +403,50 @@ Value kron(const Value &a, const Value &b, keel::Allocator *mr)
     const keel::usize rB = b.dims().rows(), cB = b.dims().cols();
     const keel::usize rOut = rA * rB, cOut = cA * cB;
 
-    // Complex Kronecker product â€” ordinary complex element products (no
-    // conjugation). Either operand complex takes this path; reals -> z+0i.
     if (a.type() == ValueType::COMPLEX || b.type() == ValueType::COMPLEX) {
-        const bool aCx = (a.type() == ValueType::COMPLEX);
-        const bool bCx = (b.type() == ValueType::COMPLEX);
         auto outc = Value::matrix(rOut, cOut, ValueType::COMPLEX, mr);
         if (rOut == 0 || cOut == 0) return outc;
+        keel::ArenaTemp scratch = keel::get_scratch(mr);
+        const keel::ArrayRef<keel::c64> av = a.viewComplex(scratch);
+        const keel::ArrayRef<keel::c64> bv = b.viewComplex(scratch);
         keel::c64 *dst = outc.complexDataMut();
         for (keel::usize ja = 0; ja < cA; ++ja)
             for (keel::usize ia = 0; ia < rA; ++ia) {
-                const keel::c64 av = aCx ? a.complexData()[ia + ja * rA]
-                                       : keel::c64(a.elemAsDouble(ia + ja * rA), 0.0);
+                const keel::c64 aElem = av[ia + ja * rA];
                 for (keel::usize jb = 0; jb < cB; ++jb) {
-                    const keel::usize jOut = ja * cB + jb;
-                    for (keel::usize ib = 0; ib < rB; ++ib) {
-                        const keel::usize iOut = ia * rB + ib;
-                        const keel::c64 bv = bCx ? b.complexData()[ib + jb * rB]
-                                               : keel::c64(b.elemAsDouble(ib + jb * rB), 0.0);
-                        dst[jOut * rOut + iOut] = av * bv;
-                    }
+                    const keel::usize colOff = (ja * cB + jb) * rOut + ia * rB;
+                    const keel::c64 *bCol = bv.data() + jb * rB;
+                    for (keel::usize ib = 0; ib < rB; ++ib)
+                        dst[colOff + ib] = aElem * bCol[ib];
                 }
             }
         return outc;
     }
 
-    // Integer operands keep their class (saturating) per MATLAB; otherwise
-    // the result is double. The element products are computed in a double
-    // workspace via elemAsDouble (correct for every integer operand class)
-    // and narrowed at the end.
     const ValueType intClass = kronIntegerClass(a, b);
-
     auto out = Value::matrix(rOut, cOut, ValueType::DOUBLE, mr);
     if (rOut == 0 || cOut == 0)
         return intClass == ValueType::DOUBLE ? out
                                              : narrowKronToInteger(out, intClass, mr);
 
+    keel::ArenaTemp scratch = keel::get_scratch(mr);
+    const keel::ArrayRef<keel::f64> av = a.viewDouble(scratch);
+    const keel::ArrayRef<keel::f64> bv = b.viewDouble(scratch);
     keel::f64 *dst = out.doubleDataMut();
     for (keel::usize ja = 0; ja < cA; ++ja)
         for (keel::usize ia = 0; ia < rA; ++ia) {
-            const keel::f64 av = a.elemAsDouble(ia + ja * rA);
+            const keel::f64 aElem = av[ia + ja * rA];
             for (keel::usize jb = 0; jb < cB; ++jb) {
-                const keel::usize jOut = ja * cB + jb;
-                for (keel::usize ib = 0; ib < rB; ++ib) {
-                    const keel::usize iOut = ia * rB + ib;
-                    const keel::f64 bv = b.elemAsDouble(ib + jb * rB);
-                    dst[jOut * rOut + iOut] = av * bv;
-                }
+                const keel::usize colOff = (ja * cB + jb) * rOut + ia * rB;
+                const keel::f64 *bCol = bv.data() + jb * rB;
+                for (keel::usize ib = 0; ib < rB; ++ib)
+                    dst[colOff + ib] = aElem * bCol[ib];
             }
         }
     if (intClass != ValueType::DOUBLE)
         return narrowKronToInteger(out, intClass, mr);
-    if (a.type() == ValueType::SINGLE || b.type() == ValueType::SINGLE) {
-        Value s = Value::matrix(out.dims().rows(), out.dims().cols(),
-                                ValueType::SINGLE, mr);
-        const keel::f64 *od = out.doubleData();
-        keel::f32 *sd = s.singleDataMut();
-        for (keel::usize i = 0; i < out.numel(); ++i)
-            sd[i] = keel::as<keel::f32>(od[i]);
-        return s;
-    }
+    if (a.type() == ValueType::SINGLE || b.type() == ValueType::SINGLE)
+        return ops::narrowDoubleToSingle(out, mr);
     return out;
 }
 
