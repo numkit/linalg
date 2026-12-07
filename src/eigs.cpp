@@ -120,12 +120,12 @@ keel::Tuple<Value, Value> eigs_from_VD(const Value &V, const Value &D, keel::usi
 
     for (keel::usize i = 0; i < n; ++i) {
         pairs[i].original_index = i;
-        pairs[i].val = D.isComplex() ? D.complexData()[i + i * n]
-                                     : keel::c64(D.elemAsDouble(i + i * n), 0.0);
+        pairs[i].val = D.elemAsComplex(i + i * n);
     }
 
     sortEigenPairsBySigma(pairs, k, sigma);
 
+    auto Vv = V.viewComplex(scratch);
     auto Vk = Value::complexMatrix(n, k, mr);
     auto Dk = Value::complexMatrix(k, k, mr);
     keel::c64 *vkd = Vk.complexDataMut();
@@ -135,11 +135,7 @@ keel::Tuple<Value, Value> eigs_from_VD(const Value &V, const Value &D, keel::usi
     for (keel::usize col = 0; col < k; ++col) {
         keel::usize orig_col = pairs[col].original_index;
         dkd[col + col * k] = pairs[col].val;
-        for (keel::usize row = 0; row < n; ++row) {
-            vkd[row + col * n] = V.isComplex()
-                ? V.complexData()[row + orig_col * n]
-                : keel::c64(V.elemAsDouble(row + orig_col * n), 0.0);
-        }
+        keel::copy_n(Vv.data() + orig_col * n, n, vkd + col * n);
     }
 
     return {detail::narrowDoubleToSingleIf(detail::narrow_if_real(Vk, mr), wantSingle, mr),

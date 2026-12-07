@@ -39,18 +39,14 @@ cdf2rdf(const Value &V, const Value &D, keel::Allocator *mr)
             Value::matrix(0, 0, ValueType::DOUBLE, mr));
 
     keel::ArenaTemp scratch = keel::get_scratch(mr);
-    keel::Array<keel::c64> Vc(n * n, scratch.allocator());
-    keel::Array<keel::c64> Dc(n * n, scratch.allocator());
-    for (keel::usize i = 0; i < n * n; ++i) {
-        Vc[i] = V.isComplex() ? V.complexData()[i] : keel::c64(V.elemAsDouble(i), 0.0);
-        Dc[i] = D.isComplex() ? D.complexData()[i] : keel::c64(D.elemAsDouble(i), 0.0);
-    }
+    auto Vv = V.viewComplex(scratch);
+    auto Dv = D.viewComplex(scratch);
 
     auto VRout = Value::matrix(n, n, ValueType::DOUBLE, mr);
     auto DRout = Value::matrix(n, n, ValueType::DOUBLE, mr);
     if (!keel::linalg::cdf2rdf(
-            keel::MatRef<keel::c64>(Vc.as_ref(), n, n),
-            keel::MatRef<keel::c64>(Dc.as_ref(), n, n),
+            keel::MatRef<keel::c64>(Vv, n, n),
+            keel::MatRef<keel::c64>(Dv, n, n),
             keel::MutMatRef<keel::f64>({VRout.doubleDataMut(), n * n}, n, n),
             keel::MutMatRef<keel::f64>({DRout.doubleDataMut(), n * n}, n, n)).is_ok()) {
         throw Error("cdf2rdf: complex eigenvalues must come in conjugate pairs",

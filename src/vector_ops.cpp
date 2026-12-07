@@ -153,29 +153,24 @@ static Value crossCore(const Value &a, const Value &b, keel::i32 crossDim,
     // Complex cross-product â€” ordinary complex arithmetic, NO conjugation
     // (unlike dot). Either operand complex takes this path; reals -> z+0i.
     if (a.type() == ValueType::COMPLEX || b.type() == ValueType::COMPLEX) {
-        const bool aCx = (a.type() == ValueType::COMPLEX);
-        const bool bCx = (b.type() == ValueType::COMPLEX);
-        auto ga = [&](keel::usize i) {
-            return aCx ? a.complexData()[i] : keel::c64(a.elemAsDouble(i), 0.0);
-        };
-        auto gb = [&](keel::usize i) {
-            return bCx ? b.complexData()[i] : keel::c64(b.elemAsDouble(i), 0.0);
-        };
+        keel::ArenaTemp scratch = keel::get_scratch(mr);
+        auto ga = a.viewComplex(scratch);
+        auto gb = b.viewComplex(scratch);
         auto outc = Value::matrix(nr, nc, ValueType::COMPLEX, mr);
         keel::c64 *oc = outc.complexDataMut();
         if (crossDim == 0) {
             for (keel::usize c = 0; c < nc; ++c) {
                 const keel::usize base = c * 3;
-                const keel::c64 a0 = ga(base), a1 = ga(base + 1), a2 = ga(base + 2);
-                const keel::c64 b0 = gb(base), b1 = gb(base + 1), b2 = gb(base + 2);
+                const keel::c64 a0 = ga[base], a1 = ga[base + 1], a2 = ga[base + 2];
+                const keel::c64 b0 = gb[base], b1 = gb[base + 1], b2 = gb[base + 2];
                 oc[base    ] = a1 * b2 - a2 * b1;
                 oc[base + 1] = a2 * b0 - a0 * b2;
                 oc[base + 2] = a0 * b1 - a1 * b0;
             }
         } else {
             for (keel::usize r = 0; r < nr; ++r) {
-                const keel::c64 a0 = ga(r), a1 = ga(r + nr), a2 = ga(r + 2 * nr);
-                const keel::c64 b0 = gb(r), b1 = gb(r + nr), b2 = gb(r + 2 * nr);
+                const keel::c64 a0 = ga[r], a1 = ga[r + nr], a2 = ga[r + 2 * nr];
+                const keel::c64 b0 = gb[r], b1 = gb[r + nr], b2 = gb[r + 2 * nr];
                 oc[r           ] = a1 * b2 - a2 * b1;
                 oc[r +     nr  ] = a2 * b0 - a0 * b2;
                 oc[r + 2 * nr  ] = a0 * b1 - a1 * b0;

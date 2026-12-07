@@ -60,25 +60,12 @@ keel::Tuple<Value, Value> ordschur(const Value &U, const Value &T,
     keel::c64 *Uc = U_out.complexDataMut();
     keel::c64 *Tc = T_out.complexDataMut();
 
-    if (T.isComplex()) {
-        keel::copy(T.complexData(), T.complexData() + n * n, Tc);
-    } else {
-        for (keel::usize i = 0; i < n * n; ++i) Tc[i] = keel::c64(T.elemAsDouble(i), 0.0);
-    }
-    if (U.isComplex()) {
-        keel::copy(U.complexData(), U.complexData() + n * n, Uc);
-    } else {
-        for (keel::usize i = 0; i < n * n; ++i) Uc[i] = keel::c64(U.elemAsDouble(i), 0.0);
-    }
+    T.copyAsComplex({Tc, n * n});
+    U.copyAsComplex({Uc, n * n});
 
     keel::ArenaTemp scratch = keel::get_scratch(mr);
     keel::Array<keel::u8> sel(n, scratch.allocator());
-    if (select.type() == ValueType::LOGICAL) {
-        const keel::u8 *ld = select.logicalData();
-        for (keel::usize i = 0; i < n; ++i) sel[i] = (ld[i] != 0) ? 1 : 0;
-    } else {
-        for (keel::usize i = 0; i < n; ++i) sel[i] = (select.elemAsDouble(i) != 0.0) ? 1 : 0;
-    }
+    select.copyAsLogicalBytes(sel.as_mut_ref());
 
     (void)keel::linalg::ordschur_complex(
         sel.as_ref(),
@@ -101,7 +88,7 @@ keel::Tuple<Value, Value> ordschur(const Value &U, const Value &T,
     keel::u8 *sd = select.logicalDataMut();
 
     for (keel::usize i = 0; i < n; ++i) {
-        keel::c64 val = T.isComplex() ? T.complexData()[i + i * n] : keel::c64(T.elemAsDouble(i + i * n), 0.0);
+        keel::c64 val = T.elemAsComplex(i + i * n);
         bool s = false;
         if (domain == "lhp") {
             s = (val.real() < 0.0);

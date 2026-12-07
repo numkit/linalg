@@ -42,19 +42,8 @@ keel::Tuple<Value, Value, Value, Value> qz(const Value &A, const Value &B,
     }
 
     keel::ArenaTemp scratch = keel::get_scratch(mr);
-    keel::Array<keel::c64> Ac(n * n, scratch.allocator());
-    keel::Array<keel::c64> Bc(n * n, scratch.allocator());
-
-    if (A.isComplex()) {
-        keel::copy(A.complexData(), A.complexData() + n * n, Ac.begin());
-    } else {
-        for (keel::usize i = 0; i < n * n; ++i) Ac[i] = keel::c64(A.elemAsDouble(i), 0.0);
-    }
-    if (B.isComplex()) {
-        keel::copy(B.complexData(), B.complexData() + n * n, Bc.begin());
-    } else {
-        for (keel::usize i = 0; i < n * n; ++i) Bc[i] = keel::c64(B.elemAsDouble(i), 0.0);
-    }
+    auto Av = A.viewComplex(scratch);
+    auto Bv = B.viewComplex(scratch);
 
     auto AA_out = Value::complexMatrix(n, n, mr);
     auto BB_out = Value::complexMatrix(n, n, mr);
@@ -62,8 +51,8 @@ keel::Tuple<Value, Value, Value, Value> qz(const Value &A, const Value &B,
     auto Z_out  = Value::complexMatrix(n, n, mr);
 
     if (!keel::linalg::qz_complex(
-            keel::MatRef<keel::c64>(Ac.as_ref(), n, n),
-            keel::MatRef<keel::c64>(Bc.as_ref(), n, n),
+            keel::MatRef<keel::c64>(Av, n, n),
+            keel::MatRef<keel::c64>(Bv, n, n),
             keel::MutMatRef<keel::c64>({AA_out.complexDataMut(), n * n}, n, n),
             keel::MutMatRef<keel::c64>({BB_out.complexDataMut(), n * n}, n, n),
             keel::MutMatRef<keel::c64>({Q_out.complexDataMut(), n * n}, n, n),

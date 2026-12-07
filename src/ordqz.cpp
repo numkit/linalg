@@ -54,23 +54,14 @@ keel::Tuple<Value, Value, Value, Value> ordqz(const Value &AA, const Value &BB,
     Value Qout  = Value::complexMatrix(n, n, mr);
     Value Zout  = Value::complexMatrix(n, n, mr);
 
-    auto copyToComplex = [&](const Value &src, keel::c64 *dst) {
-        if (src.isComplex()) {
-            keel::copy(src.complexData(), src.complexData() + n * n, dst);
-        } else {
-            for (keel::usize i = 0; i < n * n; ++i) dst[i] = keel::c64(src.elemAsDouble(i), 0.0);
-        }
-    };
-    copyToComplex(AA, AAout.complexDataMut());
-    copyToComplex(BB, BBout.complexDataMut());
-    copyToComplex(Q, Qout.complexDataMut());
-    copyToComplex(Z, Zout.complexDataMut());
+    AA.copyAsComplex({AAout.complexDataMut(), n * n});
+    BB.copyAsComplex({BBout.complexDataMut(), n * n});
+    Q.copyAsComplex({Qout.complexDataMut(), n * n});
+    Z.copyAsComplex({Zout.complexDataMut(), n * n});
 
     keel::ArenaTemp scratch = keel::get_scratch(mr);
     keel::Array<keel::u8> sel(n, keel::u8(0), scratch.allocator());
-    for (keel::usize i = 0; i < n; ++i) {
-        sel[i] = select.isLogical() ? select.logicalData()[i] : (select.elemAsDouble(i) != 0.0 ? keel::u8(1) : keel::u8(0));
-    }
+    select.copyAsLogicalBytes(sel.as_mut_ref());
 
     (void)keel::linalg::ordqz_complex(
         sel.as_ref(),
@@ -96,8 +87,8 @@ keel::Tuple<Value, Value, Value, Value> ordqz(const Value &AA, const Value &BB,
     keel::u8 *sd = select.logicalDataMut();
 
     for (keel::usize i = 0; i < n; ++i) {
-        keel::c64 a = AA.isComplex() ? AA.complexData()[i + i * n] : keel::c64(AA.elemAsDouble(i + i * n), 0.0);
-        keel::c64 b = BB.isComplex() ? BB.complexData()[i + i * n] : keel::c64(BB.elemAsDouble(i + i * n), 0.0);
+        keel::c64 a = AA.elemAsComplex(i + i * n);
+        keel::c64 b = BB.elemAsComplex(i + i * n);
         keel::c64 lambda = (b != keel::c64(0.0, 0.0)) ? (a / b) : keel::c64(1e15, 0.0);
 
         if (domain == "lhp") {
