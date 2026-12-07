@@ -13,6 +13,7 @@
 #include <keel/linalg.h>
 #include <keel/math.h>
 #include <keel/vmath.h>
+#include <stem/poly.h>
 #include <numkit/linalg/eig.hpp>
 #include "linalg_detail.hpp"
 
@@ -55,22 +56,15 @@ Value poly_of_matrix(const Value &A, keel::Allocator *mr)
     Value evals = eig_general_values(A, mr);
     keel::ArenaTemp scratch = keel::get_scratch(mr);
     const keel::ArrayRef<keel::c64> evView = evals.viewComplex(scratch);
-    keel::Array<keel::c64> coeff(n + 1, keel::c64(0.0, 0.0), scratch.allocator());
-    coeff[0] = keel::c64(1.0, 0.0);
-    for (keel::usize k = 0; k < n; ++k) {
-        const keel::c64 lam = evView[k];
-        for (keel::usize j = k + 1; j >= 1; --j) {
-            coeff[j] -= lam * coeff[j - 1];
-        }
-    }
 
     if (!A.isComplex()) {
         auto out = Value::matrixUninit(1, n + 1, ValueType::DOUBLE, mr);
-        keel::vmath::real(coeff.data(), out.doubleDataMut(), n + 1);
+        (void)stem::poly::from_roots_into(evView, {out.doubleDataMut(), n + 1}, scratch.allocator());
         return detail::narrowDoubleToSingleIf(out, wantSingle, mr);
     }
 
-    auto out = Value::fromRow(coeff.as_ref(), mr);
+    auto out = Value::matrixUninit(1, n + 1, ValueType::COMPLEX, mr);
+    (void)stem::poly::from_roots_into(evView, {out.complexDataMut(), n + 1});
     if (wantSingle) out.setSingleComplex(true);
     return detail::narrow_if_real(out, mr);
 }
@@ -81,75 +75,8 @@ static bool isHermitianComplexApprox(const Value &A, keel::f64 tol = 1e-10)
     const keel::usize m = keel::as<keel::usize>(A.dims().dim(0));
     const keel::usize n = keel::as<keel::usize>(A.dims().dim(1));
     if (m != n) return false;
-    const keel::c64 *ad = A.complexData();
-    keel::f64 aMax = 1.0;
-    for (keel::usize idx = 0; idx < n * n; ++idx) {
-        const keel::f64 v = keel::abs(ad[idx]);
-        if (v > aMax) aMax = v;
-    }
-    const keel::f64 thresh = tol * aMax;
-    for (keel::usize i = 0; i < n; ++i) {
-        if (keel::abs(ad[i + i * n].imag()) > thresh) return false;
-        for (keel::usize j = i + 1; j < n; ++j) {
-            if (keel::abs(ad[i + j * n] - keel::conj(ad[j + i * n])) > thresh)
-                return false;
-        }
-    }
-    return true;
+    return keel::linalg::is_hermitian_approx({{A.complexData(), n * n}, n, n}, tol);
 }
-
-namespace {
-
-// Clean tiny complex phases on real eigenvectors/eigenvalues for real input matrices.
-bool cleanRealSpectrum(keel::c64 *Vd, keel::c64 *Dd, keel::usize n, keel::f64 imagTol, bool allowNonFinite)
-{
-    bool realSpectrum = true;
-    for (keel::usize k = 0; k < n; ++k) {
-        const keel::c64 dkk = Dd[k + k * n];
-        const bool isRealEig =
-            (allowNonFinite && !keel::is_finite(dkk.real())) ||
-            (keel::abs(dkk.imag()) <= imagTol * (allowNonFinite ? keel::max(1.0, keel::abs(dkk.real())) : 1.0));
-        if (isRealEig) {
-            Dd[k + k * n] = keel::c64(dkk.real(), 0.0);
-            keel::usize iMax = 0;
-            keel::f64 maxAbs = 0.0;
-            for (keel::usize i = 0; i < n; ++i) {
-                const keel::f64 a = keel::abs(Vd[i + k * n]);
-                if (a > maxAbs) { maxAbs = a; iMax = i; }
-            }
-            if (maxAbs > 0.0) {
-                const keel::c64 phase = keel::conj(Vd[iMax + k * n]) / maxAbs;
-                keel::f64 colImax = 0.0;
-                for (keel::usize i = 0; i < n; ++i) {
-                    const keel::c64 rotated = Vd[i + k * n] * phase;
-                    Vd[i + k * n] = rotated;
-                    colImax = keel::max(colImax, keel::abs(rotated.imag()));
-                }
-                if (colImax <= 1e3 * imagTol) {
-                    keel::f64 rNormSq = 0.0;
-                    for (keel::usize i = 0; i < n; ++i) {
-                        const keel::f64 re = Vd[i + k * n].real();
-                        Vd[i + k * n] = keel::c64(re, 0.0);
-                        rNormSq += re * re;
-                    }
-                    const keel::f64 rNorm = keel::sqrt(rNormSq);
-                    if (rNorm > 0.0) {
-                        for (keel::usize i = 0; i < n; ++i)
-                            Vd[i + k * n] = keel::c64(Vd[i + k * n].real() / rNorm, 0.0);
-                    }
-                }
-            }
-        } else {
-            realSpectrum = false;
-        }
-    }
-    keel::f64 vImax = 0.0;
-    for (keel::usize i = 0; i < n * n; ++i)
-        vImax = keel::max(vImax, keel::abs(Vd[i].imag()));
-    return realSpectrum && vImax <= 1e3 * imagTol;
-}
-
-} // anonymous namespace
 
 Value eig_general_values(const Value &A, keel::Allocator *mr)
 {
@@ -189,27 +116,8 @@ Value eig_general_values(const Value &A, keel::Allocator *mr)
         const keel::c64 *td = T.complexData();
         for (keel::usize i = 0; i < n; ++i) o[i] = td[i + i * n];
     } else {
-        const keel::f64 *td = T.doubleData();
-        keel::usize i = 0;
-        while (i < n) {
-            if (i + 1 < n && td[(i + 1) + i * n] != 0.0) {
-                keel::f64 a = td[i + i * n];
-                keel::f64 b = td[i + (i + 1) * n];
-                keel::f64 c = td[(i + 1) + i * n];
-                keel::f64 d = td[(i + 1) + (i + 1) * n];
-                keel::f64 tr = a + d;
-                keel::f64 det = a * d - b * c;
-                keel::f64 disc = tr * tr - 4.0 * det;
-                keel::f64 re = 0.5 * tr;
-                keel::f64 im = 0.5 * keel::sqrt(keel::max(0.0, -disc));
-                o[i] = keel::c64(re, im);
-                o[i + 1] = keel::c64(re, -im);
-                i += 2;
-            } else {
-                o[i] = keel::c64(td[i + i * n], 0.0);
-                i += 1;
-            }
-        }
+        (void)keel::linalg::schur_quasi_tri_eigvals(
+            {{T.doubleData(), n * n}, n, n}, {o, n}, 0.0);
     }
     return detail::narrowDoubleToSingleIf(detail::narrow_if_real(out, mr), wantSingle, mr);
 }
@@ -290,7 +198,7 @@ eig_general_VD(const Value &A, keel::Allocator *mr)
         const keel::f64 aMax = keel::vmath::abs_max(Aw.doubleData(), n * n);
         const keel::f64 tol = 64.0 * keel::as<keel::f64>(n) *
                            keel::Limits<keel::f64>::kEpsilon * (1.0 + aMax);
-        if (cleanRealSpectrum(Vd, Dd, n, tol, false)) {
+        if (keel::linalg::clean_real_spectrum({{Vd, n * n}, n, n}, {{Dd, n * n}, n, n}, tol, false)) {
             auto Vr = Value::matrixUninit(n, n, ValueType::DOUBLE, mr);
             auto Dr = Value::matrixUninit(n, n, ValueType::DOUBLE, mr);
             keel::vmath::real(Vd, Vr.doubleDataMut(), n * n);
@@ -306,29 +214,16 @@ eig_general_VD(const Value &A, keel::Allocator *mr)
         detail::narrowDoubleToSingleIf(detail::narrow_if_real(Dout, mr), wantSingle, mr));
 }
 
-// ────────────────────────────────────────────────────────────────────────
-// Symmetric eig (via keel::linalg::eig_sym)
-// ────────────────────────────────────────────────────────────────────────
-
 bool isSymmetricApprox(const Value &A, keel::f64 tol)
 {
-    if (A.dims().ndim() != 2) return false;
-    if (A.isComplex()) return false;
+    if (A.dims().ndim() != 2 || A.isComplex()) return false;
     if (!A.isNumeric() && !A.isLogical() && !A.isChar()) return false;
     const keel::usize m = keel::as<keel::usize>(A.dims().dim(0));
     const keel::usize n = keel::as<keel::usize>(A.dims().dim(1));
     if (m != n) return false;
     if (n == 0) return true;
     keel::ArenaTemp scratch = keel::get_scratch();
-    const keel::ArrayRef<keel::f64> ad = A.viewDouble(scratch);
-    const keel::f64 aMax = keel::max(1.0, keel::vmath::abs_max(ad.data(), n * n));
-    const keel::f64 thresh = tol * aMax;
-    for (keel::usize i = 0; i < n; ++i)
-        for (keel::usize j = i + 1; j < n; ++j) {
-            if (keel::abs(ad[i + j * m] - ad[j + i * m]) > thresh)
-                return false;
-        }
-    return true;
+    return keel::linalg::is_symmetric_approx(A.viewMatDouble(scratch), tol);
 }
 
 keel::Tuple<Value, Value>
@@ -438,26 +333,15 @@ eig_generalized_VD(const Value &A, const Value &B, keel::Allocator *mr)
     }
 
     keel::ArenaTemp scratch = keel::get_scratch(mr);
-    keel::Array<keel::c64> Ac(n * n, scratch.allocator());
-    keel::Array<keel::c64> Bc(n * n, scratch.allocator());
-    if (Aw.isComplex()) {
-        keel::copy(Aw.complexData(), Aw.complexData() + n * n, Ac.begin());
-    } else {
-        for (keel::usize i = 0; i < n * n; ++i) Ac[i] = keel::c64(Aw.doubleData()[i], 0.0);
-    }
-    if (Bw.isComplex()) {
-        keel::copy(Bw.complexData(), Bw.complexData() + n * n, Bc.begin());
-    } else {
-        for (keel::usize i = 0; i < n * n; ++i) Bc[i] = keel::c64(Bw.doubleData()[i], 0.0);
-    }
+    const keel::MatRef<keel::c64> Ac = Aw.viewMatComplex(scratch);
+    const keel::MatRef<keel::c64> Bc = Bw.viewMatComplex(scratch);
 
     keel::Array<keel::c64> AAc(n * n, scratch.allocator());
     keel::Array<keel::c64> BBc(n * n, scratch.allocator());
     keel::Array<keel::c64> Qc(n * n, scratch.allocator());
     keel::Array<keel::c64> Zc(n * n, scratch.allocator());
     if (!keel::linalg::qz_complex(
-            keel::MatRef<keel::c64>(Ac.as_ref(), n, n),
-            keel::MatRef<keel::c64>(Bc.as_ref(), n, n),
+            Ac, Bc,
             keel::MutMatRef<keel::c64>({AAc.data(), n * n}, n, n),
             keel::MutMatRef<keel::c64>({BBc.data(), n * n}, n, n),
             keel::MutMatRef<keel::c64>({Qc.data(), n * n}, n, n),
@@ -483,21 +367,16 @@ eig_generalized_VD(const Value &A, const Value &B, keel::Allocator *mr)
     for (keel::usize k = 0; k < n; ++k) Dd[k + k * n] = evals[k];
 
     if (!Aw.isComplex() && !Bw.isComplex()) {
-        keel::f64 aMax = 0.0, bMax = 0.0;
-        for (keel::usize i = 0; i < n * n; ++i) {
-            aMax = keel::max(aMax, keel::abs(AAc[i]));
-            bMax = keel::max(bMax, keel::abs(BBc[i]));
-        }
+        const keel::f64 aMax = keel::vmath::abs_max(AAc.data(), n * n);
+        const keel::f64 bMax = keel::vmath::abs_max(BBc.data(), n * n);
         const keel::f64 abScale = keel::max(1.0, keel::max(aMax, bMax));
         const keel::f64 imagTol = 64.0 * keel::as<keel::f64>(n) *
                                keel::Limits<keel::f64>::kEpsilon * (1.0 + abScale);
-        if (cleanRealSpectrum(Vd, Dd, n, imagTol, true)) {
-            auto Vr = Value::matrix(n, n, ValueType::DOUBLE, mr);
-            auto Dr = Value::matrix(n, n, ValueType::DOUBLE, mr);
-            for (keel::usize i = 0; i < n * n; ++i) {
-                Vr.doubleDataMut()[i] = Vd[i].real();
-                Dr.doubleDataMut()[i] = Dd[i].real();
-            }
+        if (keel::linalg::clean_real_spectrum({{Vd, n * n}, n, n}, {{Dd, n * n}, n, n}, imagTol, true)) {
+            auto Vr = Value::matrixUninit(n, n, ValueType::DOUBLE, mr);
+            auto Dr = Value::matrixUninit(n, n, ValueType::DOUBLE, mr);
+            keel::vmath::real(Vd, Vr.doubleDataMut(), n * n);
+            keel::vmath::real(Dd, Dr.doubleDataMut(), n * n);
             return keel::make_tuple(
                 detail::narrowDoubleToSingleIf(Vr, wantSingle, mr),
                 detail::narrowDoubleToSingleIf(Dr, wantSingle, mr));

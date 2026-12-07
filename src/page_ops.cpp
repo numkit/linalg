@@ -13,6 +13,8 @@
 #include <keel/arena.h>
 #include <keel/array.h>
 #include <keel/complex.h>
+#include <keel/linalg.h>
+#include <keel/vmath.h>
 #include <numkit/linalg/page_ops.hpp>
 
 #include <numkit/linalg/decompositions.hpp>   // chol/lu/qr/svd
@@ -56,10 +58,7 @@ Value pageView(const Value &A, keel::usize p, keel::usize m, keel::usize n,
     }
     auto out = Value::matrix(m, n, ValueType::DOUBLE, mr);
     if (A.type() == ValueType::SINGLE) {
-        const keel::f32 *src = A.singleData() + p * m * n;
-        keel::f64 *dst = out.doubleDataMut();
-        for (keel::usize i = 0; i < m * n; ++i)
-            dst[i] = keel::as<keel::f64>(src[i]);
+        keel::vmath::convert(A.singleData() + p * m * n, out.doubleDataMut(), m * n);
         return out;
     }
     const keel::f64 *src = A.doubleData() + p * m * n;
@@ -377,18 +376,9 @@ Value pagemldivide(const Value &A, const Value &B, keel::Allocator *mr)
         auto bp = pageOfA(B, p, mB, nB, mr);
         auto xp = linsolve(ap, bp, mr);
         if (anyCx) {
-            keel::c64 *dst = out.complexDataMut() + p * outStride;
-            if (xp.isComplex()) {
-                const keel::c64 *xs = xp.complexData();
-                keel::copy(xs, xs + outStride, dst);
-            } else {
-                const keel::f64 *xs = xp.doubleData();
-                for (keel::usize i = 0; i < outStride; ++i) dst[i] = xs[i];
-            }
+            xp.copyAsComplex({out.complexDataMut() + p * outStride, outStride});
         } else {
-            const keel::f64 *xs = xp.doubleData();
-            keel::f64 *dst = out.doubleDataMut() + p * outStride;
-            keel::copy(xs, xs + outStride, dst);
+            xp.copyAsDouble({out.doubleDataMut() + p * outStride, outStride});
         }
     }
     return detail::narrowDoubleToSingleIf(out, wantSingle, mr);
@@ -423,46 +413,29 @@ Value pagemrdivide(const Value &A, const Value &B, keel::Allocator *mr)
         auto ap_T = Value::matrix(nA, mA, ap.type(), mr);
         auto bp_T = Value::matrix(nB, mB, bp.type(), mr);
         if (ap.isComplex()) {
-            const keel::c64 *as = ap.complexData();
-            keel::c64 *at = ap_T.complexDataMut();
-            for (keel::usize i = 0; i < mA; ++i)
-                for (keel::usize j = 0; j < nA; ++j)
-                    at[j + i * nA] = as[i + j * mA];
+            (void)keel::linalg::transpose<keel::c64>({{ap.complexData(), mA * nA}, mA, nA},
+                                                     {{ap_T.complexDataMut(), nA * mA}, nA, mA});
         } else {
-            const keel::f64 *as = ap.doubleData();
-            keel::f64 *at = ap_T.doubleDataMut();
-            for (keel::usize i = 0; i < mA; ++i)
-                for (keel::usize j = 0; j < nA; ++j)
-                    at[j + i * nA] = as[i + j * mA];
+            (void)keel::linalg::transpose<keel::f64>({{ap.doubleData(), mA * nA}, mA, nA},
+                                                     {{ap_T.doubleDataMut(), nA * mA}, nA, mA});
         }
         if (bp.isComplex()) {
-            const keel::c64 *bs = bp.complexData();
-            keel::c64 *bt = bp_T.complexDataMut();
-            for (keel::usize i = 0; i < mB; ++i)
-                for (keel::usize j = 0; j < nB; ++j)
-                    bt[j + i * nB] = bs[i + j * mB];
+            (void)keel::linalg::transpose<keel::c64>({{bp.complexData(), mB * nB}, mB, nB},
+                                                     {{bp_T.complexDataMut(), nB * mB}, nB, mB});
         } else {
-            const keel::f64 *bs = bp.doubleData();
-            keel::f64 *bt = bp_T.doubleDataMut();
-            for (keel::usize i = 0; i < mB; ++i)
-                for (keel::usize j = 0; j < nB; ++j)
-                    bt[j + i * nB] = bs[i + j * mB];
+            (void)keel::linalg::transpose<keel::f64>({{bp.doubleData(), mB * nB}, mB, nB},
+                                                     {{bp_T.doubleDataMut(), nB * mB}, nB, mB});
         }
         auto xt = linsolve(bp_T, ap_T, mr);
         if (anyCx) {
-            const keel::c64 *xc = xt.isComplex() ? xt.complexData() : nullptr;
-            const keel::f64 *xd = xc ? nullptr : xt.doubleData();
-            keel::c64 *dst = out.complexDataMut() + p * outStride;
-            for (keel::usize i = 0; i < mA; ++i)
-                for (keel::usize j = 0; j < mB; ++j)
-                    dst[i + j * mA] = xc ? xc[j + i * mB]
-                                          : keel::c64(xd[j + i * mB], 0.0);
+            keel::ArenaTemp scratch = keel::get_scratch(mr);
+            (void)keel::linalg::transpose<keel::c64>(
+                xt.viewMatComplex(scratch),
+                {{out.complexDataMut() + p * outStride, outStride}, mA, mB});
         } else {
-            const keel::f64 *xs = xt.doubleData();
-            keel::f64 *dst = out.doubleDataMut() + p * outStride;
-            for (keel::usize i = 0; i < mA; ++i)
-                for (keel::usize j = 0; j < mB; ++j)
-                    dst[i + j * mA] = xs[j + i * mB];
+            (void)keel::linalg::transpose<keel::f64>(
+                {{xt.doubleData(), outStride}, mB, mA},
+                {{out.doubleDataMut() + p * outStride, outStride}, mA, mB});
         }
     }
     return detail::narrowDoubleToSingleIf(out, wantSingle, mr);

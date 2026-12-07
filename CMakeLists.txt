@@ -58,6 +58,7 @@ target_include_directories(numkit_linalg
 
 target_link_libraries(numkit_linalg
     PUBLIC numkit_value numkit_ops keel::linalg keel::vmath keel::random
+    PRIVATE stem::poly
 )
 
 if(NUMKIT_WITH_SIMD)

@@ -13,6 +13,7 @@
 #include <keel/complex.h>
 #include <keel/linalg.h>
 #include <keel/math.h>
+#include <keel/vmath.h>
 #include <numkit/linalg/matrix_functions.hpp>
 #include <numkit/linalg/eig.hpp>
 #include "linalg_detail.hpp"
@@ -26,16 +27,6 @@
 namespace numkit::linalg {
 
 namespace {
-
-void copyValueToComplex(const Value &V, keel::usize count, keel::c64 *out)
-{
-    if (V.isComplex()) {
-        keel::copy(V.complexData(), V.complexData() + count, out);
-    } else {
-        const keel::f64 *vd = V.doubleData();
-        for (keel::usize i = 0; i < count; ++i) out[i] = keel::c64(vd[i], 0.0);
-    }
-}
 
 // Apply scalar function f to symmetric A's eigenvalues and reconstruct:
 //   result = V * diag(f(eig)) * V'
@@ -172,12 +163,10 @@ Value sqrtm(const Value &A, keel::Allocator *mr)
 
     Value Aw = detail::widenSingleToDouble(A, mr);
     keel::ArenaTemp scratch = keel::get_scratch(mr);
-    keel::Array<keel::c64> Ac(n * n, scratch.allocator());
-    copyValueToComplex(Aw, n * n, Ac.data());
 
     auto out = Value::complexMatrix(n, n, mr);
     if (!keel::linalg::sqrtm(
-            keel::MatRef<keel::c64>(Ac.as_ref(), n, n),
+            Aw.viewMatComplex(scratch),
             keel::MutMatRef<keel::c64>({out.complexDataMut(), n * n}, n, n),
             mr).is_ok())
         throw Error("sqrtm: Schur iteration failed to converge", 0, 0, "sqrtm", "", "numkit:sqrtm:noConverge");
@@ -238,40 +227,27 @@ Value sylvester(const Value &A, const Value &B, const Value &C, keel::Allocator 
     const Value Cw = detail::widenSingleToDouble(C, mr);
 
     keel::ArenaTemp scratch = keel::get_scratch(mr);
-    keel::Array<keel::c64> Ac(m * m, scratch.allocator());
-    keel::Array<keel::c64> Bc(n * n, scratch.allocator());
-    keel::Array<keel::c64> Cc(m * n, scratch.allocator());
-    copyValueToComplex(Aw, m * m, Ac.data());
-    copyValueToComplex(Bw, n * n, Bc.data());
-    copyValueToComplex(Cw, m * n, Cc.data());
-
     auto out = Value::complexMatrix(m, n, mr);
     if (!keel::linalg::sylvester(
-            keel::MatRef<keel::c64>(Ac.as_ref(), m, m),
-            keel::MatRef<keel::c64>(Bc.as_ref(), n, n),
-            keel::MatRef<keel::c64>(Cc.as_ref(), m, n),
+            Aw.viewMatComplex(scratch),
+            Bw.viewMatComplex(scratch),
+            Cw.viewMatComplex(scratch),
             keel::MutMatRef<keel::c64>({out.complexDataMut(), m * n}, m, n),
             mr).is_ok()) {
         const keel::f64 qnan = keel::Limits<keel::f64>::quiet_nan();
         if (!A.isComplex() && !B.isComplex() && !C.isComplex()) {
-            Value r = Value::matrix(m, n, ValueType::DOUBLE, mr);
-            keel::f64 *rd = r.doubleDataMut();
-            for (keel::usize i = 0; i < m * n; ++i) rd[i] = qnan;
+            Value r = Value::matrixUninit(m, n, ValueType::DOUBLE, mr);
+            keel::fill_n(r.doubleDataMut(), m * n, qnan);
             return wantSingle ? detail::narrowDoubleToSingle(r, mr) : r;
         }
-        keel::c64 *cd = out.complexDataMut();
-        for (keel::usize i = 0; i < m * n; ++i) cd[i] = keel::c64(qnan, qnan);
+        keel::fill_n(out.complexDataMut(), m * n, keel::c64(qnan, qnan));
         return out;
     }
 
     Value res = detail::narrow_if_real(keel::move(out), mr);
-    if (!A.isComplex() && !B.isComplex() && !C.isComplex()
-        && res.isComplex()) {
-        Value r = Value::matrix(m, n, ValueType::DOUBLE, mr);
-        const keel::c64 *cd = res.complexData();
-        keel::f64 *rd = r.doubleDataMut();
-        for (keel::usize i = 0; i < m * n; ++i)
-            rd[i] = cd[i].real();
+    if (!A.isComplex() && !B.isComplex() && !C.isComplex() && res.isComplex()) {
+        Value r = Value::matrixUninit(m, n, ValueType::DOUBLE, mr);
+        keel::vmath::real(res.complexData(), r.doubleDataMut(), m * n);
         res = keel::move(r);
     }
     if (wantSingle && !res.isComplex()) {
@@ -293,12 +269,10 @@ Value logm(const Value &A, keel::Allocator *mr)
 
     Value Aw = detail::widenSingleToDouble(A, mr);
     keel::ArenaTemp scratch = keel::get_scratch(mr);
-    keel::Array<keel::c64> Ac(n * n, scratch.allocator());
-    copyValueToComplex(Aw, n * n, Ac.data());
 
     auto out = Value::complexMatrix(n, n, mr);
     if (!keel::linalg::logm(
-            keel::MatRef<keel::c64>(Ac.as_ref(), n, n),
+            Aw.viewMatComplex(scratch),
             keel::MutMatRef<keel::c64>({out.complexDataMut(), n * n}, n, n),
             mr).is_ok())
         throw Error("logm: Schur iteration failed to converge", 0, 0, "logm", "", "numkit:logm:noConverge");
@@ -335,13 +309,11 @@ Value expmv(keel::f64 t, const Value &A, const Value &v, keel::Allocator *mr)
 
     Value Aw = detail::widenSingleToDouble(A, mr);
     keel::ArenaTemp scratch = keel::get_scratch(mr);
-    keel::Array<keel::f64> vb(n, scratch.allocator());
-    for (keel::usize i = 0; i < n; ++i) vb[i] = v.elemAsDouble(i);
 
     auto out = Value::matrix(n, 1, ValueType::DOUBLE, mr);
     if (!keel::linalg::expmv(
             keel::MatRef<keel::f64>({Aw.doubleData(), n * n}, n, n),
-            vb.as_ref(),
+            v.viewDouble(scratch),
             t,
             keel::MutArrayRef<keel::f64>(out.doubleDataMut(), n),
             mr).is_ok())
@@ -363,12 +335,10 @@ static Value funm_eval(const Value &A, keel::FunctionRef<keel::c64(keel::c64)> f
 
     Value Aw = detail::widenSingleToDouble(A, mr);
     keel::ArenaTemp scratch = keel::get_scratch(mr);
-    keel::Array<keel::c64> Ac(n * n, scratch.allocator());
-    copyValueToComplex(Aw, n * n, Ac.data());
 
     auto out = Value::complexMatrix(n, n, mr);
     if (!keel::linalg::funm(
-            keel::MatRef<keel::c64>(Ac.as_ref(), n, n),
+            Aw.viewMatComplex(scratch),
             f,
             keel::MutMatRef<keel::c64>({out.complexDataMut(), n * n}, n, n),
             mr).is_ok())

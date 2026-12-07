@@ -387,107 +387,20 @@ Value condeig(const Value &A, keel::Allocator *mr)
 
     Value Aw = detail::widenSingleToDouble(A, mr);
 
-    // Real symmetric short-circuit: every eigenvalue is perfectly conditioned.
-    if (!Aw.isComplex()) {
-        auto isSymmetric = [&]() -> bool {
-            const keel::f64 *p = Aw.doubleData();
-            const keel::f64 tol = 1e-10;
-            for (keel::usize i = 0; i < n; ++i)
-                for (keel::usize j = i + 1; j < n; ++j) {
-                    const keel::f64 d = keel::abs(p[i + j * n] - p[j + i * n]);
-                    const keel::f64 s = keel::max(keel::abs(p[i + j * n]),
-                                               keel::abs(p[j + i * n]));
-                    if (d > tol * (1.0 + s)) return false;
-                }
-            return true;
-        };
-        if (isSymmetric()) {
-            auto out = Value::matrix(n, 1, ValueType::DOUBLE, mr);
-            keel::f64 *o = out.doubleDataMut();
-            for (keel::usize i = 0; i < n; ++i) o[i] = 1.0;
-            return detail::narrowDoubleToSingleIf(out, wantSingle, mr);
-        }
-    }
-
-    auto [V, D] = eig_general_VD(Aw, mr);
-
-    keel::ArenaTemp scratch = keel::get_scratch(mr);
-    auto out = Value::matrix(n, 1, ValueType::DOUBLE, mr);
-    keel::f64 *s = out.doubleDataMut();
-
-    if (V.isComplex()) {
-        keel::Array<keel::c64> V_buf(n * n, scratch.allocator());
-        keel::Array<keel::c64> I_buf(n * n, keel::c64(0.0, 0.0), scratch.allocator());
-        keel::copy(V.complexData(), V.complexData() + n * n, V_buf.begin());
-        for (keel::usize i = 0; i < n; ++i) I_buf[i + i * n] = keel::c64(1.0, 0.0);
-
-        keel::Array<keel::c64> Vinv(n * n, scratch.allocator());
-        if (!numkit::ops::la_solve(V_buf.data(), n, n, I_buf.data(), n,
-                                   Vinv.data(), scratch.allocator()))
-            throw Error("condeig: right eigenvector matrix is singular",
-                        0, 0, "condeig", "", "numkit:condeig:singular");
-
-        const keel::c64 *vd = V.complexData();
-        for (keel::usize i = 0; i < n; ++i) {
-            keel::f64 v_norm = 0.0;
-            for (keel::usize k = 0; k < n; ++k)
-                v_norm += keel::norm(vd[k + i * n]);
-            v_norm = keel::sqrt(v_norm);
-
-            keel::f64 w_norm = 0.0;
-            for (keel::usize k = 0; k < n; ++k)
-                w_norm += keel::norm(Vinv[i + k * n]);
-            w_norm = keel::sqrt(w_norm);
-
-            keel::c64 dot(0.0, 0.0);
-            for (keel::usize k = 0; k < n; ++k)
-                dot += Vinv[i + k * n] * vd[k + i * n];
-
-            const keel::f64 abs_dot = keel::abs(dot);
-            if (abs_dot < 1e-300) {
-                s[i] = keel::Limits<keel::f64>::infinity();
-            } else {
-                s[i] = v_norm * w_norm / abs_dot;
-            }
-        }
+    if (!Aw.isComplex() && keel::linalg::is_symmetric_approx({{Aw.doubleData(), n * n}, n, n}, 1e-10)) {
+        auto out = Value::matrix(n, 1, ValueType::DOUBLE, mr);
+        keel::fill_n(out.doubleDataMut(), n, 1.0);
         return detail::narrowDoubleToSingleIf(out, wantSingle, mr);
     }
 
-    keel::Array<keel::f64> V_buf(n * n, scratch.allocator());
-    keel::Array<keel::f64> I_buf(n * n, 0.0, scratch.allocator());
-    keel::copy(V.doubleData(), V.doubleData() + n * n, V_buf.begin());
-    for (keel::usize i = 0; i < n; ++i) I_buf[i + i * n] = 1.0;
-
-    keel::Array<keel::f64> Vinv(n * n, scratch.allocator());
-    if (!numkit::ops::la_solve(V_buf.data(), n, n, I_buf.data(), n,
-                                            Vinv.data(), scratch.allocator()))
+    auto [V, D] = eig_general_VD(Aw, mr);
+    auto out = Value::matrix(n, 1, ValueType::DOUBLE, mr);
+    keel::Error err = V.isComplex()
+        ? keel::linalg::condeig_from_eig({{V.complexData(), n * n}, n, n}, {out.doubleDataMut(), n}, mr)
+        : keel::linalg::condeig_from_eig({{V.doubleData(), n * n}, n, n}, {out.doubleDataMut(), n}, mr);
+    if (!err.is_ok())
         throw Error("condeig: right eigenvector matrix is singular",
                     0, 0, "condeig", "", "numkit:condeig:singular");
-
-    const keel::f64 *vd = V.doubleData();
-    for (keel::usize i = 0; i < n; ++i) {
-        keel::f64 v_norm = 0.0;
-        for (keel::usize k = 0; k < n; ++k)
-            v_norm += vd[k + i * n] * vd[k + i * n];
-        v_norm = keel::sqrt(v_norm);
-
-        keel::f64 w_norm = 0.0;
-        for (keel::usize k = 0; k < n; ++k) {
-            const keel::f64 w_k = Vinv[i + k * n];
-            w_norm += w_k * w_k;
-        }
-        w_norm = keel::sqrt(w_norm);
-
-        keel::f64 dot = 0.0;
-        for (keel::usize k = 0; k < n; ++k)
-            dot += Vinv[i + k * n] * vd[k + i * n];
-
-        if (keel::abs(dot) < 1e-300) {
-            s[i] = keel::Limits<keel::f64>::infinity();
-        } else {
-            s[i] = v_norm * w_norm / keel::abs(dot);
-        }
-    }
     return detail::narrowDoubleToSingleIf(out, wantSingle, mr);
 }
 

@@ -107,29 +107,13 @@ lu_decompose_impl(const Value &A, keel::Allocator *mr)
     Value Lout = detail::make_matrix<T>(m, k, mr);
     Value Uout = detail::make_matrix<T>(k, n, mr);
     Value Pout = Value::matrix(m, m, ValueType::DOUBLE, mr);
-    T *L = detail::get_data_mut<T>(Lout);
-    T *U = detail::get_data_mut<T>(Uout);
-    keel::f64 *P = Pout.doubleDataMut();
-    keel::fill(L, L + m * k, T(0));
-    keel::fill(U, U + k * n, T(0));
-    keel::fill(P, P + m * m, 0.0);
-
-    for (keel::usize j = 0; j < k; ++j) {
-        L[j + j * m] = T(1);
-        for (keel::usize i = j + 1; i < m; ++i)
-            L[i + j * m] = LU[i + j * m];
-    }
-    for (keel::usize j = 0; j < n; ++j) {
-        const keel::usize i_max = keel::min(j + 1, k);
-        for (keel::usize i = 0; i < i_max; ++i)
-            U[i + j * k] = LU[i + j * m];
-    }
-    keel::Array<keel::usize> perm(m, scratch.allocator());
-    for (keel::usize i = 0; i < m; ++i) perm[i] = i;
-    for (keel::usize j = 0; j < k; ++j)
-        keel::swap(perm[j], perm[piv[j]]);
-    for (keel::usize i = 0; i < m; ++i)
-        P[i + perm[i] * m] = 1.0;
+    (void)keel::linalg::lu_unpack(
+        keel::MatRef<T>({LU.data(), m * n}, m, n),
+        keel::ArrayRef<keel::i32>(piv.data(), piv.size()),
+        keel::MutMatRef<T>({detail::get_data_mut<T>(Lout), m * k}, m, k),
+        keel::MutMatRef<T>({detail::get_data_mut<T>(Uout), k * n}, k, n),
+        keel::MutMatRef<keel::f64>({Pout.doubleDataMut(), m * m}, m, m),
+        scratch.allocator());
 
     return keel::make_tuple(detail::narrow_if_real(Lout), detail::narrow_if_real(Uout), keel::move(Pout));
 }
@@ -447,15 +431,13 @@ qrupdate(const Value &Q, const Value &R, const Value &u, const Value &v,
     keel::copy(Rw.doubleData(), Rw.doubleData() + m * n, R1.doubleDataMut());
 
     keel::ArenaTemp scratch = keel::get_scratch(mr);
-    keel::Array<keel::f64> ub(m, scratch.allocator());
-    keel::Array<keel::f64> vb(n, scratch.allocator());
-    for (keel::usize i = 0; i < m; ++i) ub[i] = u.elemAsDouble(i);
-    for (keel::usize j = 0; j < n; ++j) vb[j] = v.elemAsDouble(j);
+    const keel::ArrayRef<keel::f64> ub = u.viewDouble(scratch);
+    const keel::ArrayRef<keel::f64> vb = v.viewDouble(scratch);
 
     if (m > 0 && n > 0) {
         (void)keel::linalg::qr_update(
-            ub.as_ref(),
-            vb.as_ref(),
+            ub,
+            vb,
             keel::MutMatRef<keel::f64>({Q1.doubleDataMut(), m * m}, m, m),
             keel::MutMatRef<keel::f64>({R1.doubleDataMut(), m * n}, m, n),
             mr);

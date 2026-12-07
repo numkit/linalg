@@ -12,6 +12,7 @@
 #include <keel/complex.h>
 #include <keel/linalg.h>
 #include <keel/math.h>
+#include <keel/vmath.h>
 #include <numkit/linalg/eig.hpp>
 #include "linalg_detail.hpp"
 
@@ -343,49 +344,16 @@ Value ordeig(const Value &T, keel::Allocator *mr)
 
     const bool wantSingle = (T.type() == ValueType::SINGLE);
     Value Tw = detail::widenSingleToDouble(T, mr);
-    const keel::f64 *Td = Tw.doubleData();
-
-    bool any_complex = false;
     keel::ArenaTemp scratch = keel::get_scratch(mr);
-    keel::Array<keel::c64> out_complex(scratch.allocator());
-    out_complex.reserve(n);
-
-    keel::usize i = 0;
-    while (i < n) {
-        const keel::f64 sub = (i + 1 < n) ? Td[(i + 1) + i * n] : 0.0;
-        if (keel::abs(sub) <= 1e-14 * (1.0 + keel::abs(Td[i + i * n]))) {
-            out_complex.push_back(keel::c64(Td[i + i * n], 0.0));
-            ++i;
-        } else {
-            const keel::f64 a  = Td[i + i * n];
-            const keel::f64 ap = Td[(i + 1) + (i + 1) * n];
-            const keel::f64 c  = Td[i + (i + 1) * n];
-            const keel::f64 d  = sub;
-            const keel::f64 disc_re = (a - ap) * (a - ap) + 4.0 * c * d;
-            const keel::f64 mean = 0.5 * (a + ap);
-            if (disc_re >= 0.0) {
-                const keel::f64 half_sqrt = 0.5 * keel::sqrt(disc_re);
-                out_complex.push_back(keel::c64(mean + half_sqrt, 0.0));
-                out_complex.push_back(keel::c64(mean - half_sqrt, 0.0));
-            } else {
-                const keel::f64 half_imag = 0.5 * keel::sqrt(-disc_re);
-                out_complex.push_back(keel::c64(mean,  half_imag));
-                out_complex.push_back(keel::c64(mean, -half_imag));
-                any_complex = true;
-            }
-            i += 2;
-        }
-    }
+    keel::Array<keel::c64> out_complex(n, scratch.allocator());
+    const bool any_complex = keel::linalg::schur_quasi_tri_eigvals(
+        {{Tw.doubleData(), n * n}, n, n}, out_complex.as_mut_ref(), 1e-14);
 
     if (any_complex) {
-        auto out = Value::matrix(n, 1, ValueType::COMPLEX, mr);
-        keel::c64 *od = out.complexDataMut();
-        for (keel::usize k = 0; k < n; ++k) od[k] = out_complex[k];
-        return out;
+        return Value::fromBuffer(Dims{n, 1}, out_complex.as_ref(), ValueType::COMPLEX, mr);
     }
-    auto out = Value::matrix(n, 1, ValueType::DOUBLE, mr);
-    keel::f64 *od = out.doubleDataMut();
-    for (keel::usize k = 0; k < n; ++k) od[k] = out_complex[k].real();
+    auto out = Value::matrixUninit(n, 1, ValueType::DOUBLE, mr);
+    keel::vmath::real(out_complex.data(), out.doubleDataMut(), n);
     return detail::narrowDoubleToSingleIf(out, wantSingle, mr);
 }
 

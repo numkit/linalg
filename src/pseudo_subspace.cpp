@@ -46,86 +46,30 @@ Value pinv(const Value &A, keel::f64 tol, keel::Allocator *mr)
     const keel::usize m = keel::as<keel::usize>(Aw.dims().dim(0));
     const keel::usize n = keel::as<keel::usize>(Aw.dims().dim(1));
     const keel::usize k = keel::min(m, n);
+    keel::ArenaTemp scratch = keel::get_scratch(mr);
+    keel::Array<keel::f64> sigma(k, 0.0, scratch.allocator());
+    const keel::usize Srows = keel::as<keel::usize>(S.dims().dim(0));
+    keel::f64 sigma_max = 0.0;
+    for (keel::usize i = 0; i < k; ++i) {
+        sigma[i] = S.isComplex() ? keel::abs(S.complexData()[i + i * Srows])
+                                 : S.doubleData()[i + i * Srows];
+        sigma_max = keel::max(sigma_max, sigma[i]);
+    }
+    const keel::f64 cutoff = (tol < 0.0) ? defaultRankTol(m, n, sigma_max, wantSingle) : tol;
 
     if (Aw.isComplex() || U.isComplex() || V.isComplex()) {
-        keel::ArenaTemp scratch = keel::get_scratch(mr);
-        keel::Array<keel::f64> Splus(k, 0.0, scratch.allocator());
-        keel::f64 sigma_max = 0.0;
-        const keel::c64 *sd = S.isComplex() ? S.complexData() : nullptr;
-        const keel::f64 *sdd = S.isComplex() ? nullptr : S.doubleData();
-        const keel::usize Srows = keel::as<keel::usize>(S.dims().dim(0));
-
-        for (keel::usize i = 0; i < k; ++i) {
-            keel::f64 sig = sd ? keel::abs(sd[i + i * Srows]) : sdd[i + i * Srows];
-            sigma_max = keel::max(sigma_max, sig);
-        }
-        const keel::f64 cutoff = (tol < 0.0) ? defaultRankTol(m, n, sigma_max, wantSingle) : tol;
-
-        for (keel::usize i = 0; i < k; ++i) {
-            keel::f64 sig = sd ? keel::abs(sd[i + i * Srows]) : sdd[i + i * Srows];
-            if (sig > cutoff) Splus[i] = 1.0 / sig;
-        }
-
         auto out = Value::complexMatrix(n, m, mr);
-        keel::c64 *P = out.complexDataMut();
-        keel::fill(P, P + n * m, keel::c64(0.0, 0.0));
-
-        const keel::c64 *Vd = V.isComplex() ? V.complexData() : nullptr;
-        const keel::f64 *Vdd = V.isComplex() ? nullptr : V.doubleData();
-        const keel::c64 *Ud = U.isComplex() ? U.complexData() : nullptr;
-        const keel::f64 *Udd = U.isComplex() ? nullptr : U.doubleData();
-        const keel::usize Vrows = keel::as<keel::usize>(V.dims().dim(0));
-        const keel::usize Urows = keel::as<keel::usize>(U.dims().dim(0));
-
-        for (keel::usize i = 0; i < n; ++i) {
-            for (keel::usize j = 0; j < m; ++j) {
-                keel::c64 s(0.0, 0.0);
-                for (keel::usize a = 0; a < k; ++a) {
-                    if (Splus[a] == 0.0) continue;
-                    keel::c64 v_val = Vd ? Vd[i + a * Vrows] : keel::c64(Vdd[i + a * Vrows], 0.0);
-                    keel::c64 u_val = Ud ? Ud[j + a * Urows] : keel::c64(Udd[j + a * Urows], 0.0);
-                    s += v_val * Splus[a] * keel::conj(u_val);
-                }
-                P[i + j * n] = s;
-            }
-        }
+        (void)keel::linalg::pinv_from_svd(
+            U.viewMatComplex(scratch), sigma.as_ref(), V.viewMatComplex(scratch),
+            cutoff, {{out.complexDataMut(), n * m}, n, m}, scratch.allocator());
         return detail::narrowDoubleToSingleIf(detail::narrow_if_real(out, mr), wantSingle, mr);
     }
 
-    const keel::f64 *S_data = S.doubleData();
-    const keel::usize Srows = keel::as<keel::usize>(S.dims().dim(0));
-
-    keel::f64 sigma_max = 0.0;
-    for (keel::usize i = 0; i < k; ++i)
-        sigma_max = keel::max(sigma_max, S_data[i + i * Srows]);
-    const keel::f64 cutoff = (tol < 0.0) ? defaultRankTol(m, n, sigma_max, wantSingle) : tol;
-
-    keel::ArenaTemp scratch = keel::get_scratch(mr);
-    const keel::f64 *Vdata = V.doubleData();
-    const keel::f64 *Udata = U.doubleData();
-    const keel::usize Vrows = keel::as<keel::usize>(V.dims().dim(0));
-    const keel::usize Urows = keel::as<keel::usize>(U.dims().dim(0));
-
-    // pinv(A) = (V(:, 0:k) * diag(S^+)) * U(:, 0:k)^T -- output is n x m via BLAS GEMM.
     auto out = Value::matrix(n, m, ValueType::DOUBLE, mr);
-    if (m == 0 || n == 0 || k == 0)
-        return detail::narrowDoubleToSingleIf(out, wantSingle, mr);
-
-    keel::Array<keel::f64> Vs(n * k, 0.0, scratch.allocator());
-    for (keel::usize a = 0; a < k; ++a) {
-        const keel::f64 sig = S_data[a + a * Srows];
-        if (sig <= cutoff) continue;
-        const keel::f64 sp = 1.0 / sig;
-        for (keel::usize i = 0; i < n; ++i)
-            Vs[i + a * n] = Vdata[i + a * Vrows] * sp;
-    }
-    keel::linalg::blas::gemm(
-        keel::linalg::MatrixTranspose::NoTrans,
-        keel::linalg::MatrixTranspose::Trans,
-        n, m, k, 1.0,
-        Vs.data(), n,
-        Udata, Urows,
-        0.0, out.doubleDataMut(), n);
+    (void)keel::linalg::pinv_from_svd(
+        {{U.doubleData(), m * m}, m, m}, sigma.as_ref(),
+        {{V.doubleData(), n * n}, n, n}, cutoff,
+        {{out.doubleDataMut(), n * m}, n, m}, scratch.allocator());
     return detail::narrowDoubleToSingleIf(out, wantSingle, mr);
 }
 

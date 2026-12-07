@@ -9,6 +9,7 @@
 #include <keel/format.h>
 #include <keel/memory.h>
 #include <keel/complex.h>
+#include <keel/linalg.h>
 #include <keel/vmath.h>
 #include <numkit/linalg/vector_ops.hpp>
 #include <numkit/ops/coercions.hpp>
@@ -402,19 +403,9 @@ Value kron(const Value &a, const Value &b, keel::Allocator *mr)
         auto outc = Value::matrix(rOut, cOut, ValueType::COMPLEX, mr);
         if (rOut == 0 || cOut == 0) return outc;
         keel::ArenaTemp scratch = keel::get_scratch(mr);
-        const keel::ArrayRef<keel::c64> av = a.viewComplex(scratch);
-        const keel::ArrayRef<keel::c64> bv = b.viewComplex(scratch);
-        keel::c64 *dst = outc.complexDataMut();
-        for (keel::usize ja = 0; ja < cA; ++ja)
-            for (keel::usize ia = 0; ia < rA; ++ia) {
-                const keel::c64 aElem = av[ia + ja * rA];
-                for (keel::usize jb = 0; jb < cB; ++jb) {
-                    const keel::usize colOff = (ja * cB + jb) * rOut + ia * rB;
-                    const keel::c64 *bCol = bv.data() + jb * rB;
-                    for (keel::usize ib = 0; ib < rB; ++ib)
-                        dst[colOff + ib] = aElem * bCol[ib];
-                }
-            }
+        (void)keel::linalg::kron_2d(
+            a.viewMatComplex(scratch), b.viewMatComplex(scratch),
+            {{outc.complexDataMut(), rOut * cOut}, rOut, cOut});
         return outc;
     }
 
@@ -425,19 +416,9 @@ Value kron(const Value &a, const Value &b, keel::Allocator *mr)
                                              : narrowKronToInteger(out, intClass, mr);
 
     keel::ArenaTemp scratch = keel::get_scratch(mr);
-    const keel::ArrayRef<keel::f64> av = a.viewDouble(scratch);
-    const keel::ArrayRef<keel::f64> bv = b.viewDouble(scratch);
-    keel::f64 *dst = out.doubleDataMut();
-    for (keel::usize ja = 0; ja < cA; ++ja)
-        for (keel::usize ia = 0; ia < rA; ++ia) {
-            const keel::f64 aElem = av[ia + ja * rA];
-            for (keel::usize jb = 0; jb < cB; ++jb) {
-                const keel::usize colOff = (ja * cB + jb) * rOut + ia * rB;
-                const keel::f64 *bCol = bv.data() + jb * rB;
-                for (keel::usize ib = 0; ib < rB; ++ib)
-                    dst[colOff + ib] = aElem * bCol[ib];
-            }
-        }
+    (void)keel::linalg::kron_2d(
+        a.viewMatDouble(scratch), b.viewMatDouble(scratch),
+        {{out.doubleDataMut(), rOut * cOut}, rOut, cOut});
     if (intClass != ValueType::DOUBLE)
         return narrowKronToInteger(out, intClass, mr);
     if (a.type() == ValueType::SINGLE || b.type() == ValueType::SINGLE)
