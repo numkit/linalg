@@ -1,330 +1,31 @@
-// toolboxes/linalg/src/matrix_functions.cpp
-//
-// Matrix functions — expm, logm, sqrtm, sylvester, expmv, funm
-// Value adapters over keel::linalg kernels.
+// Matrix functions: expm, logm, sqrtm, sylvester, expmv, funm.
 
-#include <keel/core.h>
 #include <keel/algo.h>
-#include <keel/format.h>
-#include <keel/memory.h>
-#include <keel/ref.h>
 #include <keel/arena.h>
 #include <keel/array.h>
 #include <keel/complex.h>
+#include <keel/core.h>
+#include <keel/format.h>
 #include <keel/linalg.h>
 #include <keel/math.h>
+#include <keel/memory.h>
+#include <keel/ref.h>
 #include <keel/vmath.h>
-#include <numkit/linalg/matrix_functions.hpp>
-#include <numkit/linalg/eig.hpp>
-#include "linalg_detail.hpp"
+#include <numkit/linalg.hpp>
+#include <numkit/sys/plugin.hpp>
 
-// Compute-only TU: Value substrate + Error, no engine. The expm/logm/sqrtm/
-// expmv builtins (CallContext wrappers) live in matrix_functions_reg.cpp.
-#include <numkit/value/value.hpp>
+#include "linalg_internal.hpp"
+#include <numkit/value/argcheck.hpp>
 #include <numkit/value/error.hpp>
-
+#include <numkit/value/value.hpp>
 
 namespace numkit::linalg {
 
 namespace {
 
-// Apply scalar function f to symmetric A's eigenvalues and reconstruct:
-//   result = V * diag(f(eig)) * V'
-Value applyScalarFnSym(const Value &A, keel::f64 (*f)(keel::f64),
-                       const char *fnName, const char *errId,
-                       keel::Allocator *mr)
+Value funm_eval(const Value &A, keel::FunctionRef<keel::c64(keel::c64)> f, keel::Allocator *mr)
 {
-    const bool wantSingle = A.type() == ValueType::SINGLE;
-    Value Aw = detail::widenSingleToDouble(A, mr);
-    auto [V, D] = eig_symmetric(Aw, mr);
-    const keel::usize n = keel::as<keel::usize>(D.dims().dim(0));
-    if (n == 0) return Value::matrix(0, 0, wantSingle ? ValueType::SINGLE : ValueType::DOUBLE, mr);
-
-    const keel::f64 *Vdata = V.doubleData();
-    const keel::f64 *Ddata = D.doubleData();
-
-    keel::ArenaTemp scratch = keel::get_scratch(mr);
-    keel::Array<keel::f64> VfD(n * n, scratch.allocator());
-    for (keel::usize k = 0; k < n; ++k) {
-        const keel::f64 e = Ddata[k + k * n];
-        const keel::f64 fe = f(e);
-        if (!keel::is_finite(fe))
-            throw Error(keel::format("{}: eigenvalue out of domain (got {})", fnName, e),
-                        0, 0, fnName, "", errId);
-        for (keel::usize i = 0; i < n; ++i) VfD[i + k * n] = Vdata[i + k * n] * fe;
-    }
-
-    auto out = Value::matrix(n, n, ValueType::DOUBLE, mr);
-    (void)keel::linalg::gemm(
-        keel::MatRef<keel::f64>(VfD.as_ref(), n, n),
-        keel::linalg::MatrixTranspose::NoTrans,
-        keel::MatRef<keel::f64>({Vdata, n * n}, n, n),
-        keel::linalg::MatrixTranspose::Trans,
-        1.0,
-        0.0,
-        keel::MutMatRef<keel::f64>({out.doubleDataMut(), n * n}, n, n));
-    return detail::narrowDoubleToSingleIf(out, wantSingle, mr);
-}
-
-} // anonymous namespace
-
-Value expm(const Value &A, keel::Allocator *mr)
-{
-    detail::requireDoubleInput(A, "expm");
-    if (A.dims().ndim() != 2)
-        throw Error("expm: input must be a 2D matrix",
-                    0, 0, "expm", "", "numkit:expm:notMatrix");
-    const keel::usize m = keel::as<keel::usize>(A.dims().dim(0));
-    const keel::usize n = keel::as<keel::usize>(A.dims().dim(1));
-    if (m != n)
-        throw Error("expm: matrix must be square",
-                    0, 0, "expm", "", "numkit:expm:notSquare");
-    if (n == 0) return Value::matrix(0, 0, A.type(), mr);
-
-    const bool wantSingle = A.type() == ValueType::SINGLE;
-    Value Aw = detail::widenSingleToDouble(A, mr);
-
-    if (Aw.isComplex()) {
-        auto out = Value::complexMatrix(n, n, mr);
-        if (!keel::linalg::expm(
-                keel::MatRef<keel::c64>({Aw.complexData(), n * n}, n, n),
-                keel::MutMatRef<keel::c64>({out.complexDataMut(), n * n}, n, n),
-                mr).is_ok())
-            throw Error("expm: Padé denominator is singular",
-                        0, 0, "expm", "", "numkit:expm:singular");
-        return detail::narrow_if_real(out, mr);
-    }
-
-    auto out = Value::matrix(n, n, ValueType::DOUBLE, mr);
-    if (!keel::linalg::expm(
-            keel::MatRef<keel::f64>({Aw.doubleData(), n * n}, n, n),
-            keel::MutMatRef<keel::f64>({out.doubleDataMut(), n * n}, n, n),
-            mr).is_ok())
-        throw Error("expm: Padé denominator is singular",
-                    0, 0, "expm", "", "numkit:expm:singular");
-    return detail::narrowDoubleToSingleIf(out, wantSingle, mr);
-}
-
-Value logm_sym(const Value &A, keel::Allocator *mr)
-{
-    return applyScalarFnSym(A, [](keel::f64 x) { return keel::log(x); },
-                            "logm", "numkit:logm:negativeEigenvalue", mr);
-}
-
-Value sqrtm_sym(const Value &A, keel::Allocator *mr)
-{
-    return applyScalarFnSym(A, [](keel::f64 x) { return keel::sqrt(x); },
-                            "sqrtm", "numkit:sqrtm:negativeEigenvalue", mr);
-}
-
-Value sqrtm(const Value &A, keel::Allocator *mr)
-{
-    detail::requireDoubleInput(A, "sqrtm");
-    if (A.dims().ndim() != 2)
-        throw Error("sqrtm: input must be a 2D matrix", 0, 0, "sqrtm", "", "numkit:sqrtm:notMatrix");
-    const keel::usize n = keel::as<keel::usize>(A.dims().dim(0));
-    if (n != keel::as<keel::usize>(A.dims().dim(1)))
-        throw Error("sqrtm: matrix must be square", 0, 0, "sqrtm", "", "numkit:sqrtm:notSquare");
-    const bool wantSingle = A.type() == ValueType::SINGLE;
-    if (n == 0) return Value::matrix(0, 0, wantSingle ? ValueType::SINGLE : ValueType::DOUBLE, mr);
-
-    // Closed-form fast paths for 1x1 and 2x2 real matrices with positive real principal root.
-    if (!A.isComplex()) {
-        if (n == 1) {
-            const keel::f64 a = A.elemAsDouble(0);
-            if (keel::is_finite(a) && a >= 0.0) {
-                Value out = Value::scalar(keel::sqrt(a), mr);
-                return detail::narrowDoubleToSingleIf(out, wantSingle, mr);
-            }
-        } else if (n == 2) {
-            const keel::f64 a = A.elemAsDouble(0);
-            const keel::f64 c = A.elemAsDouble(1);
-            const keel::f64 b = A.elemAsDouble(2);
-            const keel::f64 d = A.elemAsDouble(3);
-            if (keel::is_finite(a) && keel::is_finite(b) && keel::is_finite(c) && keel::is_finite(d)) {
-                const keel::f64 det = a * d - b * c;
-                if (det >= 0.0) {
-                    const keel::f64 s = keel::sqrt(det);
-                    const keel::f64 tau = a + d + 2.0 * s;
-                    if (tau > 0.0) {
-                        const keel::f64 invT = 1.0 / keel::sqrt(tau);
-                        Value out = Value::matrix(2, 2, ValueType::DOUBLE, mr);
-                        keel::f64 *o = out.doubleDataMut();
-                        o[0] = (a + s) * invT;
-                        o[1] = c * invT;
-                        o[2] = b * invT;
-                        o[3] = (d + s) * invT;
-                        return detail::narrowDoubleToSingleIf(out, wantSingle, mr);
-                    }
-                }
-            }
-        }
-    }
-
-    Value Aw = detail::widenSingleToDouble(A, mr);
-    keel::ArenaTemp scratch = keel::get_scratch(mr);
-
-    auto out = Value::complexMatrix(n, n, mr);
-    if (!keel::linalg::sqrtm(
-            Aw.viewMatComplex(scratch),
-            keel::MutMatRef<keel::c64>({out.complexDataMut(), n * n}, n, n),
-            mr).is_ok())
-        throw Error("sqrtm: Schur iteration failed to converge", 0, 0, "sqrtm", "", "numkit:sqrtm:noConverge");
-
-    return detail::narrowDoubleToSingleIf(detail::narrow_if_real(out, mr), wantSingle, mr);
-}
-
-Value sylvester(const Value &A, const Value &B, const Value &C, keel::Allocator *mr)
-{
-    for (const Value *v : {&A, &B, &C}) {
-        const ValueType vt = v->type();
-        if (vt != ValueType::DOUBLE && vt != ValueType::COMPLEX
-            && vt != ValueType::SINGLE)
-            throw Error(keel::format("sylvester: inputs must be single or double (got a {} array).",
-                                     mtypeName(vt)),
-                        0, 0, "sylvester", "", "numkit:sylvester:inputType");
-    }
-    const bool wantSingle = A.type() == ValueType::SINGLE
-        || B.type() == ValueType::SINGLE || C.type() == ValueType::SINGLE;
-    for (const Value *v : {&A, &B, &C}) {
-        const bool cx = v->isComplex();
-        const keel::usize n = v->numel();
-        for (keel::usize i = 0; i < n; ++i) {
-            const keel::f64 re = cx ? v->complexElem(i).real()
-                                 : v->elemAsDouble(i);
-            const keel::f64 im = cx ? v->complexElem(i).imag() : 0.0;
-            if (!keel::is_finite(re) || !keel::is_finite(im))
-                throw Error("sylvester: inputs must be finite (NaN or Inf "
-                            "found).",
-                            0, 0, "sylvester", "",
-                            "numkit:sylvester:inputWithNaNInf");
-        }
-    }
-    if (A.dims().ndim() != 2 || B.dims().ndim() != 2 || C.dims().ndim() != 2)
-        throw Error("sylvester: inputs must be 2D matrices", 0, 0, "sylvester", "", "numkit:sylvester:notMatrix");
-    const keel::usize m = keel::as<keel::usize>(A.dims().dim(0));
-    if (m != keel::as<keel::usize>(A.dims().dim(1)))
-        throw Error(keel::format("sylvester: first and second inputs must be square (A is {}x{}).",
-                                 A.dims().dim(0), A.dims().dim(1)),
-                    0, 0, "sylvester", "", "numkit:sylvester:inputMustBeSquare");
-    const keel::usize n = keel::as<keel::usize>(B.dims().dim(0));
-    if (n != keel::as<keel::usize>(B.dims().dim(1)))
-        throw Error(keel::format("sylvester: first and second inputs must be square (B is {}x{}).",
-                                 B.dims().dim(0), B.dims().dim(1)),
-                    0, 0, "sylvester", "", "numkit:sylvester:inputMustBeSquare");
-    if (keel::as<keel::usize>(C.dims().dim(0)) != m || keel::as<keel::usize>(C.dims().dim(1)) != n)
-        throw Error(keel::format("sylvester: inputs must have compatible size (C must be {}x{} to match A and B).",
-                                 m, n),
-                    0, 0, "sylvester", "", "numkit:sylvester:inputMustBeCompatibleSize");
-    if (m == 0 || n == 0)
-        throw Error("sylvester: inputs must have compatible size (empty "
-                    "operand).",
-                    0, 0, "sylvester", "",
-                    "numkit:sylvester:inputMustBeCompatibleSize");
-
-    const Value Aw = detail::widenSingleToDouble(A, mr);
-    const Value Bw = detail::widenSingleToDouble(B, mr);
-    const Value Cw = detail::widenSingleToDouble(C, mr);
-
-    keel::ArenaTemp scratch = keel::get_scratch(mr);
-    auto out = Value::complexMatrix(m, n, mr);
-    if (!keel::linalg::sylvester(
-            Aw.viewMatComplex(scratch),
-            Bw.viewMatComplex(scratch),
-            Cw.viewMatComplex(scratch),
-            keel::MutMatRef<keel::c64>({out.complexDataMut(), m * n}, m, n),
-            mr).is_ok()) {
-        const keel::f64 qnan = keel::Limits<keel::f64>::quiet_nan();
-        if (!A.isComplex() && !B.isComplex() && !C.isComplex()) {
-            Value r = Value::matrixUninit(m, n, ValueType::DOUBLE, mr);
-            keel::fill_n(r.doubleDataMut(), m * n, qnan);
-            return wantSingle ? detail::narrowDoubleToSingle(r, mr) : r;
-        }
-        keel::fill_n(out.complexDataMut(), m * n, keel::c64(qnan, qnan));
-        return out;
-    }
-
-    Value res = detail::narrow_if_real(keel::move(out), mr);
-    if (!A.isComplex() && !B.isComplex() && !C.isComplex() && res.isComplex()) {
-        Value r = Value::matrixUninit(m, n, ValueType::DOUBLE, mr);
-        keel::vmath::real(res.complexData(), r.doubleDataMut(), m * n);
-        res = keel::move(r);
-    }
-    if (wantSingle && !res.isComplex()) {
-        return detail::narrowDoubleToSingle(res, mr);
-    }
-    return res;
-}
-
-Value logm(const Value &A, keel::Allocator *mr)
-{
-    detail::requireDoubleInput(A, "logm");
-    if (A.dims().ndim() != 2)
-        throw Error("logm: input must be a 2D matrix", 0, 0, "logm", "", "numkit:logm:notMatrix");
-    const keel::usize n = keel::as<keel::usize>(A.dims().dim(0));
-    if (n != keel::as<keel::usize>(A.dims().dim(1)))
-        throw Error("logm: matrix must be square", 0, 0, "logm", "", "numkit:logm:notSquare");
-    const bool wantSingle = A.type() == ValueType::SINGLE;
-    if (n == 0) return Value::matrix(0, 0, wantSingle ? ValueType::SINGLE : ValueType::DOUBLE, mr);
-
-    Value Aw = detail::widenSingleToDouble(A, mr);
-    keel::ArenaTemp scratch = keel::get_scratch(mr);
-
-    auto out = Value::complexMatrix(n, n, mr);
-    if (!keel::linalg::logm(
-            Aw.viewMatComplex(scratch),
-            keel::MutMatRef<keel::c64>({out.complexDataMut(), n * n}, n, n),
-            mr).is_ok())
-        throw Error("logm: Schur iteration failed to converge", 0, 0, "logm", "", "numkit:logm:noConverge");
-
-    return detail::narrowDoubleToSingleIf(detail::narrow_if_real(out, mr), wantSingle, mr);
-}
-
-Value expmv(keel::f64 t, const Value &A, const Value &v, keel::Allocator *mr)
-{
-    detail::requireDoubleInput(A, "expmv", "A", 1);
-    {
-        const ValueType vt = v.type();
-        if (vt != ValueType::DOUBLE && vt != ValueType::COMPLEX
-            && vt != ValueType::SINGLE && vt != ValueType::LOGICAL
-            && vt != ValueType::CHAR && !isIntegerType(vt))
-            throw Error(keel::format("expmv: input 3 (v) must be a numeric, logical or"
-                                     " char vector (got a {} {} array).",
-                                     detail::shapeOf(v), mtypeName(vt)),
-                        0, 0, "expmv", "", "numkit:expmv:inputType");
-    }
-    if (A.dims().ndim() != 2)
-        throw Error("expmv: A must be a 2D matrix",
-                    0, 0, "expmv", "", "numkit:expmv:notMatrix");
-    const keel::usize n = keel::as<keel::usize>(A.dims().dim(0));
-    if (keel::as<keel::usize>(A.dims().dim(1)) != n)
-        throw Error("expmv: A must be square",
-                    0, 0, "expmv", "", "numkit:expmv:notSquare");
-    if (v.numel() != n)
-        throw Error("expmv: length(v) must equal size(A, 1)",
-                    0, 0, "expmv", "", "numkit:expmv:badV");
-    const bool wantSingle = A.type() == ValueType::SINGLE || v.type() == ValueType::SINGLE;
-    if (n == 0)
-        return Value::matrix(0, 1, wantSingle ? ValueType::SINGLE : ValueType::DOUBLE, mr);
-
-    Value Aw = detail::widenSingleToDouble(A, mr);
-    keel::ArenaTemp scratch = keel::get_scratch(mr);
-
-    auto out = Value::matrix(n, 1, ValueType::DOUBLE, mr);
-    if (!keel::linalg::expmv(
-            keel::MatRef<keel::f64>({Aw.doubleData(), n * n}, n, n),
-            v.viewDouble(scratch),
-            t,
-            keel::MutArrayRef<keel::f64>(out.doubleDataMut(), n),
-            mr).is_ok())
-        throw Error("expmv: Padé denominator is singular", 0, 0, "expmv", "", "numkit:expmv:singular");
-
-    return detail::narrowDoubleToSingleIf(out, wantSingle, mr);
-}
-
-static Value funm_eval(const Value &A, keel::FunctionRef<keel::c64(keel::c64)> f, keel::Allocator *mr)
-{
-    detail::requireDoubleInput(A, "funm");
+    argcheck::requireFloat(A, "funm", "A", 1);
     if (A.dims().ndim() != 2)
         throw Error("funm: input must be a 2D matrix", 0, 0, "funm", "", "numkit:funm:notMatrix");
     const keel::usize n = keel::as<keel::usize>(A.dims().dim(0));
@@ -347,22 +48,274 @@ static Value funm_eval(const Value &A, keel::FunctionRef<keel::c64(keel::c64)> f
     return detail::narrowDoubleToSingleIf(detail::narrow_if_real(out, mr), wantSingle, mr);
 }
 
-Value funm(const Value &A, keel::FunctionRef<keel::c64(keel::c64)> f, keel::Allocator *mr)
+Value funm_by_name(const Value &A, keel::StringRef fnName, keel::Allocator *mr)
 {
-    return funm_eval(A, f, mr);
-}
-
-Value funm(const Value &A, keel::StringRef fnName, keel::Allocator *mr)
-{
-    if (fnName == "exp") return expm(A, mr);
-    if (fnName == "log") return logm(A, mr);
+    if (fnName == "exp")  return expm(A, mr);
+    if (fnName == "log")  return logm(A, mr);
     if (fnName == "sqrt") return sqrtm(A, mr);
-    if (fnName == "sin") return funm_eval(A, [](keel::c64 x) { return keel::sin(x); }, mr);
-    if (fnName == "cos") return funm_eval(A, [](keel::c64 x) { return keel::cos(x); }, mr);
+    if (fnName == "sin")  return funm_eval(A, [](keel::c64 x) { return keel::sin(x); }, mr);
+    if (fnName == "cos")  return funm_eval(A, [](keel::c64 x) { return keel::cos(x); }, mr);
     if (fnName == "sinh") return funm_eval(A, [](keel::c64 x) { return keel::sinh(x); }, mr);
     if (fnName == "cosh") return funm_eval(A, [](keel::c64 x) { return keel::cosh(x); }, mr);
 
     throw Error(keel::format("funm: unsupported function '{}'", fnName), 0, 0, "funm", "", "numkit:funm:unknownFn");
+}
+
+} // anonymous namespace
+
+Value expm(const Value &a, keel::Allocator *mr)
+{
+    argcheck::requireFloat(a, "expm", "A", 1);
+    if (a.dims().ndim() != 2)
+        throw Error("expm: input must be a 2D matrix",
+                    0, 0, "expm", "", "numkit:expm:notMatrix");
+    const keel::usize m = keel::as<keel::usize>(a.dims().dim(0));
+    const keel::usize n = keel::as<keel::usize>(a.dims().dim(1));
+    if (m != n)
+        throw Error("expm: matrix must be square",
+                    0, 0, "expm", "", "numkit:expm:notSquare");
+    if (n == 0) return Value::matrix(0, 0, a.type(), mr);
+
+    const bool wantSingle = a.type() == ValueType::SINGLE;
+    Value Aw = detail::widenSingleToDouble(a, mr);
+
+    if (Aw.isComplex()) {
+        auto out = Value::complexMatrix(n, n, mr);
+        if (!keel::linalg::expm(
+                keel::MatRef<keel::c64>({Aw.complexData(), n * n}, n, n),
+                keel::MutMatRef<keel::c64>({out.complexDataMut(), n * n}, n, n),
+                mr).is_ok())
+            throw Error("expm: Pade denominator is singular",
+                        0, 0, "expm", "", "numkit:expm:singular");
+        return detail::narrow_if_real(out, mr);
+    }
+
+    auto out = Value::matrix(n, n, ValueType::DOUBLE, mr);
+    if (!keel::linalg::expm(
+            keel::MatRef<keel::f64>({Aw.doubleData(), n * n}, n, n),
+            keel::MutMatRef<keel::f64>({out.doubleDataMut(), n * n}, n, n),
+            mr).is_ok())
+        throw Error("expm: Pade denominator is singular",
+                    0, 0, "expm", "", "numkit:expm:singular");
+    return detail::narrowDoubleToSingleIf(out, wantSingle, mr);
+}
+
+Value sqrtm(const Value &a, keel::Allocator *mr)
+{
+    argcheck::requireFloat(a, "sqrtm", "A", 1);
+    if (a.dims().ndim() != 2)
+        throw Error("sqrtm: input must be a 2D matrix", 0, 0, "sqrtm", "", "numkit:sqrtm:notMatrix");
+    const keel::usize n = keel::as<keel::usize>(a.dims().dim(0));
+    if (n != keel::as<keel::usize>(a.dims().dim(1)))
+        throw Error("sqrtm: matrix must be square", 0, 0, "sqrtm", "", "numkit:sqrtm:notSquare");
+    const bool wantSingle = a.type() == ValueType::SINGLE;
+    if (n == 0) return Value::matrix(0, 0, wantSingle ? ValueType::SINGLE : ValueType::DOUBLE, mr);
+
+    if (!a.isComplex()) {
+        if (n == 1) {
+            const keel::f64 v = a.toScalar();
+            if (keel::is_finite(v) && v >= 0.0) {
+                Value out = Value::scalar(keel::sqrt(v), mr);
+                return detail::narrowDoubleToSingleIf(out, wantSingle, mr);
+            }
+        } else if (n == 2) {
+            keel::ArenaTemp fastScratch = keel::get_scratch(mr);
+            Value out = Value::matrix(2, 2, ValueType::DOUBLE, mr);
+            if (keel::linalg::try_sqrtm_2x2_real(
+                    a.viewMatDouble(fastScratch),
+                    keel::MutMatRef<keel::f64>({out.doubleDataMut(), 4u}, 2u, 2u))) {
+                return detail::narrowDoubleToSingleIf(out, wantSingle, mr);
+            }
+        }
+    }
+
+    Value Aw = detail::widenSingleToDouble(a, mr);
+    keel::ArenaTemp scratch = keel::get_scratch(mr);
+
+    auto out = Value::complexMatrix(n, n, mr);
+    if (!keel::linalg::sqrtm(
+            Aw.viewMatComplex(scratch),
+            keel::MutMatRef<keel::c64>({out.complexDataMut(), n * n}, n, n),
+            mr).is_ok())
+        throw Error("sqrtm: Schur iteration failed to converge", 0, 0, "sqrtm", "", "numkit:sqrtm:noConverge");
+
+    return detail::narrowDoubleToSingleIf(detail::narrow_if_real(out, mr), wantSingle, mr);
+}
+
+Value sylvester(const Value &a, const Value &b, const Value &c, keel::Allocator *mr)
+{
+    keel::ArenaTemp scratch = keel::get_scratch(mr);
+    auto checkSylvArg = [&](const Value &v) {
+        const ValueType vt = v.type();
+        if (vt != ValueType::DOUBLE && vt != ValueType::COMPLEX && vt != ValueType::SINGLE)
+            throw Error(keel::format("sylvester: inputs must be single or double (got a {} array).",
+                                     mtypeName(vt)),
+                        0, 0, "sylvester", "", "numkit:sylvester:inputType");
+        const bool finite = v.isComplex()
+            ? keel::linalg::is_all_finite(v.viewComplex(scratch))
+            : keel::linalg::is_all_finite(v.viewDouble(scratch));
+        if (!finite)
+            throw Error("sylvester: inputs must be finite (NaN or Inf found).",
+                        0, 0, "sylvester", "", "numkit:sylvester:inputWithNaNInf");
+    };
+    checkSylvArg(a);
+    checkSylvArg(b);
+    checkSylvArg(c);
+    const bool wantSingle = a.type() == ValueType::SINGLE
+        || b.type() == ValueType::SINGLE || c.type() == ValueType::SINGLE;
+    if (a.dims().ndim() != 2 || b.dims().ndim() != 2 || c.dims().ndim() != 2)
+        throw Error("sylvester: inputs must be 2D matrices", 0, 0, "sylvester", "", "numkit:sylvester:notMatrix");
+    const keel::usize m = keel::as<keel::usize>(a.dims().dim(0));
+    if (m != keel::as<keel::usize>(a.dims().dim(1)))
+        throw Error(keel::format("sylvester: first and second inputs must be square (A is {}x{}).",
+                                 a.dims().dim(0), a.dims().dim(1)),
+                    0, 0, "sylvester", "", "numkit:sylvester:inputMustBeSquare");
+    const keel::usize n = keel::as<keel::usize>(b.dims().dim(0));
+    if (n != keel::as<keel::usize>(b.dims().dim(1)))
+        throw Error(keel::format("sylvester: first and second inputs must be square (B is {}x{}).",
+                                 b.dims().dim(0), b.dims().dim(1)),
+                    0, 0, "sylvester", "", "numkit:sylvester:inputMustBeSquare");
+    if (keel::as<keel::usize>(c.dims().dim(0)) != m || keel::as<keel::usize>(c.dims().dim(1)) != n)
+        throw Error(keel::format("sylvester: inputs must have compatible size (C must be {}x{} to match A and B).",
+                                 m, n),
+                    0, 0, "sylvester", "", "numkit:sylvester:inputMustBeCompatibleSize");
+    if (m == 0 || n == 0)
+        throw Error("sylvester: inputs must have compatible size (empty operand).",
+                    0, 0, "sylvester", "", "numkit:sylvester:inputMustBeCompatibleSize");
+
+    const Value Aw = detail::widenSingleToDouble(a, mr);
+    const Value Bw = detail::widenSingleToDouble(b, mr);
+    const Value Cw = detail::widenSingleToDouble(c, mr);
+
+    auto out = Value::complexMatrix(m, n, mr);
+    if (!keel::linalg::sylvester(
+            Aw.viewMatComplex(scratch),
+            Bw.viewMatComplex(scratch),
+            Cw.viewMatComplex(scratch),
+            keel::MutMatRef<keel::c64>({out.complexDataMut(), m * n}, m, n),
+            mr).is_ok()) {
+        const keel::f64 qnan = keel::Limits<keel::f64>::quiet_nan();
+        if (!a.isComplex() && !b.isComplex() && !c.isComplex()) {
+            Value r = Value::matrixUninit(m, n, ValueType::DOUBLE, mr);
+            keel::fill_n(r.doubleDataMut(), m * n, qnan);
+            return wantSingle ? detail::narrowDoubleToSingle(r, mr) : r;
+        }
+        keel::fill_n(out.complexDataMut(), m * n, keel::c64(qnan, qnan));
+        return out;
+    }
+
+    Value res = detail::narrow_if_real(keel::move(out), mr);
+    if (!a.isComplex() && !b.isComplex() && !c.isComplex() && res.isComplex()) {
+        Value r = Value::matrixUninit(m, n, ValueType::DOUBLE, mr);
+        keel::vmath::real(res.complexData(), r.doubleDataMut(), m * n);
+        res = keel::move(r);
+    }
+    if (wantSingle && !res.isComplex()) {
+        return detail::narrowDoubleToSingle(res, mr);
+    }
+    return res;
+}
+
+Value logm(const Value &a, keel::Allocator *mr)
+{
+    argcheck::requireFloat(a, "logm", "A", 1);
+    if (a.dims().ndim() != 2)
+        throw Error("logm: input must be a 2D matrix", 0, 0, "logm", "", "numkit:logm:notMatrix");
+    const keel::usize n = keel::as<keel::usize>(a.dims().dim(0));
+    if (n != keel::as<keel::usize>(a.dims().dim(1)))
+        throw Error("logm: matrix must be square", 0, 0, "logm", "", "numkit:logm:notSquare");
+    const bool wantSingle = a.type() == ValueType::SINGLE;
+    if (n == 0) return Value::matrix(0, 0, wantSingle ? ValueType::SINGLE : ValueType::DOUBLE, mr);
+
+    Value Aw = detail::widenSingleToDouble(a, mr);
+    keel::ArenaTemp scratch = keel::get_scratch(mr);
+
+    auto out = Value::complexMatrix(n, n, mr);
+    if (!keel::linalg::logm(
+            Aw.viewMatComplex(scratch),
+            keel::MutMatRef<keel::c64>({out.complexDataMut(), n * n}, n, n),
+            mr).is_ok())
+        throw Error("logm: Schur iteration failed to converge", 0, 0, "logm", "", "numkit:logm:noConverge");
+
+    return detail::narrowDoubleToSingleIf(detail::narrow_if_real(out, mr), wantSingle, mr);
+}
+
+Value expmv(const Value &t, const Value &a, const Value &v, keel::Allocator *mr)
+{
+    const keel::f64 tv = t.toScalar();
+    argcheck::requireFloat(a, "expmv", "A", 2);
+    {
+        const ValueType vt = v.type();
+        if (vt != ValueType::DOUBLE && vt != ValueType::COMPLEX
+            && vt != ValueType::SINGLE && vt != ValueType::LOGICAL
+            && vt != ValueType::CHAR && !isIntegerType(vt))
+            throw Error(keel::format("expmv: input 3 (v) must be a numeric, logical or"
+                                     " char vector (got a {} {} array).",
+                                     v.shapeString(), mtypeName(vt)),
+                        0, 0, "expmv", "", "numkit:expmv:inputType");
+    }
+    if (a.dims().ndim() != 2)
+        throw Error("expmv: A must be a 2D matrix",
+                    0, 0, "expmv", "", "numkit:expmv:notMatrix");
+    const keel::usize n = keel::as<keel::usize>(a.dims().dim(0));
+    if (keel::as<keel::usize>(a.dims().dim(1)) != n)
+        throw Error("expmv: A must be square",
+                    0, 0, "expmv", "", "numkit:expmv:notSquare");
+    if (v.numel() != n)
+        throw Error("expmv: length(v) must equal size(A, 1)",
+                    0, 0, "expmv", "", "numkit:expmv:badV");
+    const bool wantSingle = a.type() == ValueType::SINGLE || v.type() == ValueType::SINGLE;
+    if (n == 0)
+        return Value::matrix(0, 1, wantSingle ? ValueType::SINGLE : ValueType::DOUBLE, mr);
+
+    Value Aw = detail::widenSingleToDouble(a, mr);
+    keel::ArenaTemp scratch = keel::get_scratch(mr);
+
+    auto out = Value::matrix(n, 1, ValueType::DOUBLE, mr);
+    if (!keel::linalg::expmv(
+            keel::MatRef<keel::f64>({Aw.doubleData(), n * n}, n, n),
+            v.viewDouble(scratch),
+            tv,
+            keel::MutArrayRef<keel::f64>(out.doubleDataMut(), n),
+            mr).is_ok())
+        throw Error("expmv: Pade denominator is singular", 0, 0, "expmv", "", "numkit:expmv:singular");
+
+    return detail::narrowDoubleToSingleIf(out, wantSingle, mr);
+}
+
+Value funm(const Value &a, keel::FunctionRef<keel::c64(keel::c64)> fn, keel::Allocator *mr)
+{
+    return funm_eval(a, fn, mr);
+}
+
+Value funm(const Value &a, const Value &fn, PluginContext *ctx, keel::Allocator *mr)
+{
+    keel::StringRef knownName;
+    if (fn.isChar() || fn.isString()) {
+        knownName = fn.asStringRef();
+    } else if (fn.isFuncHandle()) {
+        knownName = fn.funcHandleNameRef();
+    } else {
+        throw Error("funm: second argument must be a function handle or function name",
+                    0, 0, "funm", "", "numkit:funm:badFun");
+    }
+
+    if (knownName == "exp" || knownName == "log" || knownName == "sqrt"
+        || knownName == "sin" || knownName == "cos"
+        || knownName == "sinh" || knownName == "cosh") {
+        return funm_by_name(a, knownName, mr);
+    }
+
+    PluginContext::requireContext(ctx, "funm", mr);
+    Value handle = fn.isFuncHandle() ? fn : Value::funcHandle(knownName, mr);
+    auto evalScalarFn = [&](keel::c64 z) -> keel::c64 {
+        Value x = (z.imag() == 0.0) ? Value::scalar(z.real(), mr)
+                                    : Value::complexScalar(z.real(), z.imag(), mr);
+        Value y = ctx->callFunctionHandle(handle, keel::ArrayRef<Value>(&x, 1));
+        if (y.isComplex()) return y.toComplex();
+        return keel::c64(y.toScalar(), 0.0);
+    };
+    return funm_eval(a, evalScalarFn, mr);
 }
 
 } // namespace numkit::linalg

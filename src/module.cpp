@@ -1,0 +1,119 @@
+// Global and "linalg" namespace registration of all 64 linear-algebra builtins via sys::entry*.
+
+#include <keel/ref.h>
+
+#include <numkit/linalg.hpp>
+#include <numkit/sys/bind.hpp>
+#include <numkit/sys/plugin.hpp>
+
+namespace numkit::linalg {
+
+namespace {
+
+using sys::entry;
+using sys::entryMulti;
+using sys::entryMultiOpts;
+
+constexpr BuiltinEntry kLinalgBuiltins[] = {
+    // Vector & Kronecker operations
+    entry<"cross", &cross, 2u>(),
+    entry<"dot",   &dot,   2u>(),
+    entry<"kron",  &kron>(),
+
+    // Vector & matrix norms
+    entry<"norm",    &norm,    1u>(),
+    entry<"vecnorm", &vecnorm, 1u>(),
+
+    // Matrix properties
+    entry<"inv",     &inv>(),
+    entry<"trace",   &trace>(),
+    entry<"det",     &det>(),
+    entry<"rank",    &rank, 1u>(),
+    entry<"cond",    &cond, 1u>(),
+    entry<"normest", &normest>(),
+    entry<"rcond",   &rcond>(),
+    entry<"condest", &condest>(),
+    entryMulti<"condeig", 1u, 1u, 3u, &condeig>(),
+
+    // Decompositions & factor updates
+    entryMulti<"chol", 1u, 3u, 2u, &chol>(),
+    entryMulti<"lu",   1u, 2u, 3u, &lu>(),
+    entryMulti<"qr",   1u, 3u, 3u, &qr>(),
+    entryMulti<"svd",  1u, 2u, 3u, &svd>(),
+    entry<"cholupdate", &cholupdate, 2u>(),
+    entryMulti<"qrupdate",  4u, 4u, 2u, &qrupdate>(),
+    entryMulti<"qrinsert",  4u, 5u, 2u, &qrinsert>(),
+    entryMulti<"qrdelete",  3u, 4u, 2u, &qrdelete>(),
+    entryMulti<"qz",        2u, 3u, 4u, &qz>(),
+    entryMulti<"ordqz",     5u, 5u, 4u, &ordqz>(),
+    entryMulti<"gsvd",      2u, 3u, 5u, &gsvd>(),
+    entryMulti<"ordschur",  3u, 3u, 2u, &ordschur>(),
+    entryMultiOpts<"eigs",  1u, 3u, &eigs>(),
+    entryMulti<"svds",      1u, 4u, 3u, &svds>(),
+    entryMulti<"svdsketch", 1u, 2u, 3u, &svdsketch>(),
+    entryMulti<"svdappend", 4u, 4u, 3u, &svdappend>(),
+    entryMulti<"balance",   1u, 2u, 3u, &balance>(),
+    entryMulti<"ldl",       1u, 3u, 3u, &ldl>(),
+
+    // Pseudo-inverse & subspaces
+    entry<"pinv",     &pinv, 1u>(),
+    entry<"orth",     &orth, 1u>(),
+    entry<"null",     &null, 1u>(),
+    entry<"subspace", &subspace>(),
+
+    // Eigenvalues, Hessenberg, Schur, Sylvester
+    entryMulti<"eig",     1u, 3u, 3u, &eig>(),
+    entryMulti<"hess",    1u, 1u, 2u, &hess>(),
+    entryMulti<"schur",   1u, 1u, 2u, &schur>(),
+    entry<"sylvester",    &sylvester>(),
+    entryMulti<"cdf2rdf", 2u, 2u, 2u, &cdf2rdf>(),
+    entryMulti<"rsf2csf", 2u, 2u, 2u, &rsf2csf>(),
+    entryMultiOpts<"polyeig", 2u, 2u, &polyeig>(),
+    entry<"ordeig",       &ordeig>(),
+
+    // Matrix functions
+    entry<"expm",  &expm>(),
+    entry<"logm",  &logm>(),
+    entry<"sqrtm", &sqrtm>(),
+    entry<"expmv", &expmv>(),
+    entry<"funm",  static_cast<Value (*)(const Value &, const Value &, PluginContext *, keel::Allocator *)>(&funm), 2u, 1u>(),
+
+    // Matrix structure predicates
+    entry<"issymmetric", &issymmetric, 1u>(),
+    entry<"ishermitian", &ishermitian, 1u>(),
+    entry<"isbanded",    &isbanded>(),
+    entry<"isdiag",      &isdiag>(),
+    entry<"istril",      &istril>(),
+    entry<"istriu",      &istriu>(),
+    entryMulti<"bandwidth", 1u, 2u, 2u, &bandwidth>(),
+
+    // Linear solvers
+    entry<"linsolve",   &linsolve,   2u>(),
+    entry<"lsqminnorm", &lsqminnorm, 2u>(),
+    entryMulti<"lsqnonneg", 2u, 3u, 5u, &lsqnonneg>(),
+
+    // Miscellaneous
+    entryMulti<"rref",     1u, 2u, 2u, &rref>(),
+    entryMulti<"planerot", 1u, 1u, 2u, &planerot>(),
+
+    // Page-wise batched operations
+    entry<"pageinv",        &pageinv>(),
+    entryMulti<"pageeig",   1u, 1u, 2u, &pageeig>(),
+    entryMulti<"pagesvd",   1u, 1u, 3u, &pagesvd>(),
+    entry<"pagepinv",       &pagepinv,       1u>(),
+    entry<"pagenorm",       &pagenorm,       1u>(),
+    entry<"pagemldivide",   &pagemldivide>(),
+    entry<"pagemrdivide",   &pagemrdivide>(),
+    entry<"pagelsqminnorm", &pagelsqminnorm, 2u>(),
+};
+
+} // namespace
+
+void install(PluginContext &ctx)
+{
+    const keel::ArrayRef<BuiltinEntry> entries(kLinalgBuiltins);
+    ctx.registerFunctions("", entries);
+    ctx.registerFunctions("linalg", entries);
+}
+
+} // namespace numkit::linalg

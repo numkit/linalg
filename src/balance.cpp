@@ -1,80 +1,100 @@
-// toolboxes/linalg/src/balance.cpp
-//
 // Diagonal-similarity scaling and permutation for eigenvalue computations.
 // Parlett-Reinsch (1969) algorithm via keel::linalg::balance_matrix.
 
-#include <keel/core.h>
 #include <keel/algo.h>
-#include <keel/memory.h>
 #include <keel/arena.h>
 #include <keel/array.h>
+#include <keel/core.h>
+#include <keel/format.h>
 #include <keel/linalg.h>
-#include <numkit/linalg/balance.hpp>
+#include <keel/memory.h>
+#include <keel/string.h>
+#include <numkit/linalg.hpp>
 
-#include "linalg_detail.hpp"
-
-#include <numkit/value/value.hpp>
+#include "linalg_internal.hpp"
+#include <numkit/value/argcheck.hpp>
 #include <numkit/value/error.hpp>
-
+#include <numkit/value/value.hpp>
 
 namespace numkit::linalg {
 
-BalanceResult
-balance_impl(const Value &A, bool noperm, keel::Allocator *mr)
+void balance(const Value &a, const Value &opt, keel::MutArrayRef<Value> outs, keel::Allocator *mr)
 {
-    detail::requireDoubleInput(A, "balance");
-    if (A.dims().is3D())
+    argcheck::requireFloat(a, "balance", "A", 1);
+    if (a.dims().is3D())
         throw Error("balance: input must be 2D",
                     0, 0, "balance", "", "numkit:balance:Not2D");
-    const keel::usize n = A.dims().rows();
-    if (A.dims().cols() != n)
+    const keel::usize n = a.dims().rows();
+    if (a.dims().cols() != n)
         throw Error("balance: matrix must be square",
                     0, 0, "balance", "", "numkit:balance:NotSquare");
 
-    const bool wantSingle = (A.type() == ValueType::SINGLE);
-    const Value Aw = detail::widenSingleToDouble(A, mr);
+    bool noperm = false;
+    if (!opt.isUnset()) {
+        if (!opt.isChar() && !opt.isString())
+            throw Error("balance: optional arg must be 'noperm'",
+                        0, 0, "balance", "", "numkit:balance:BadOpt");
+        const keel::String s = opt.toString();
+        if (s == "noperm") noperm = true;
+        else
+            throw Error(keel::format("balance: unknown option '{}'", s),
+                        0, 0, "balance", "", "numkit:balance:BadOpt");
+    }
 
-    BalanceResult R;
-    R.B = Value::matrix(n, n, Aw.type(), mr);
-    R.d_col = Value::matrix(n == 0 ? 0 : n, n == 0 ? 0 : 1, ValueType::DOUBLE, mr);
-    R.perm_col = Value::matrix(n == 0 ? 0 : n, n == 0 ? 0 : 1, ValueType::DOUBLE, mr);
+    const bool wantSingle = (a.type() == ValueType::SINGLE);
+    const Value Aw = detail::widenSingleToDouble(a, mr);
+    Value B = Value::matrix(n, n, Aw.type(), mr);
+    Value d_col;
+    Value perm_col;
 
     if (n == 0) {
-        R.B = detail::narrowDoubleToSingleIf(R.B, wantSingle, mr);
-        R.d_col = detail::narrowDoubleToSingleIf(R.d_col, wantSingle, mr);
-        return R;
-    }
-
-    keel::ArenaTemp scratch = keel::get_scratch(mr);
-    keel::Array<keel::f64> d(n, scratch.allocator());
-    keel::Array<keel::usize> perm(n, scratch.allocator());
-
-    if (Aw.isComplex()) {
-        keel::copy(Aw.complexData(), Aw.complexData() + n * n, R.B.complexDataMut());
-        (void)keel::linalg::balance_matrix(
-            !noperm,
-            keel::MutMatRef<keel::c64>({R.B.complexDataMut(), n * n}, n, n),
-            keel::MutArrayRef<keel::f64>(d.data(), n),
-            keel::MutArrayRef<keel::usize>(perm.data(), n));
+        d_col = Value::matrix(0, 0, wantSingle ? ValueType::SINGLE : ValueType::DOUBLE, mr);
+        perm_col = Value::matrix(0, 0, ValueType::DOUBLE, mr);
+        B = detail::narrowDoubleToSingleIf(B, wantSingle, mr);
     } else {
-        keel::copy(Aw.doubleData(), Aw.doubleData() + n * n, R.B.doubleDataMut());
-        (void)keel::linalg::balance_matrix(
-            !noperm,
-            keel::MutMatRef<keel::f64>({R.B.doubleDataMut(), n * n}, n, n),
-            keel::MutArrayRef<keel::f64>(d.data(), n),
-            keel::MutArrayRef<keel::usize>(perm.data(), n));
+        keel::ArenaTemp scratch = keel::get_scratch(mr);
+        keel::Array<keel::f64> d(n, scratch.allocator());
+        keel::Array<keel::usize> perm(n, scratch.allocator());
+
+        if (Aw.isComplex()) {
+            keel::copy(Aw.complexData(), Aw.complexData() + n * n, B.complexDataMut());
+            (void)keel::linalg::balance_matrix(
+                !noperm,
+                keel::MutMatRef<keel::c64>({B.complexDataMut(), n * n}, n, n),
+                keel::MutArrayRef<keel::f64>(d.data(), n),
+                keel::MutArrayRef<keel::usize>(perm.data(), n));
+        } else {
+            keel::copy(Aw.doubleData(), Aw.doubleData() + n * n, B.doubleDataMut());
+            (void)keel::linalg::balance_matrix(
+                !noperm,
+                keel::MutMatRef<keel::f64>({B.doubleDataMut(), n * n}, n, n),
+                keel::MutArrayRef<keel::f64>(d.data(), n),
+                keel::MutArrayRef<keel::usize>(perm.data(), n));
+        }
+
+        perm_col = Value::fromIndices0Based(perm.as_ref(), /*asRow=*/false, mr);
+        d_col = detail::narrowDoubleToSingleIf(Value::fromCol(d.as_ref(), mr), wantSingle, mr);
+        B = detail::narrowDoubleToSingleIf(B, wantSingle, mr);
     }
 
-    keel::f64 *pd = R.perm_col.doubleDataMut();
-    keel::f64 *dd = R.d_col.doubleDataMut();
-    for (keel::usize i = 0; i < n; ++i) {
-        pd[i] = keel::as<keel::f64>(perm[i] + 1);
-        dd[i] = d[i];
+    if (outs.size() <= 1u) {
+        if (!outs.empty()) outs[0] = keel::move(B);
+        return;
     }
-
-    R.B = detail::narrowDoubleToSingleIf(R.B, wantSingle, mr);
-    R.d_col = detail::narrowDoubleToSingleIf(R.d_col, wantSingle, mr);
-    return R;
+    if (outs.size() == 2u) {
+        if (n == 0) {
+            outs[0] = Value::matrix(0, 0, wantSingle ? ValueType::SINGLE : ValueType::DOUBLE, mr);
+        } else {
+            keel::ArenaTemp scratch = keel::get_scratch(mr);
+            Value T = Value::fromDiag(d_col.viewDouble(scratch), n, n, ValueType::DOUBLE, mr);
+            outs[0] = detail::narrowDoubleToSingleIf(T, wantSingle, mr);
+        }
+        outs[1] = keel::move(B);
+        return;
+    }
+    outs[0] = keel::move(d_col);
+    outs[1] = keel::move(perm_col);
+    outs[2] = keel::move(B);
 }
 
 } // namespace numkit::linalg

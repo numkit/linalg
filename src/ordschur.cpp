@@ -1,32 +1,31 @@
-// toolboxes/linalg/src/ordschur.cpp
-//
-// ordschur — Reorder Schur decomposition A = U * T * U^H via keel::linalg::ordschur_complex.
+// ordschur -- Reorder Schur decomposition A = U * T * U^H via keel::linalg::ordschur_complex.
 
-#include <keel/core.h>
 #include <keel/algo.h>
-#include <keel/tuple.h>
-#include <keel/format.h>
-#include <keel/memory.h>
-#include <keel/ref.h>
 #include <keel/arena.h>
 #include <keel/array.h>
 #include <keel/complex.h>
+#include <keel/core.h>
+#include <keel/format.h>
 #include <keel/linalg.h>
-#include <numkit/linalg/ordschur.hpp>
-#include "linalg_detail.hpp"
+#include <keel/memory.h>
+#include <keel/ref.h>
+#include <keel/tuple.h>
+#include <numkit/linalg.hpp>
 
-#include <numkit/value/value.hpp>
+#include "linalg_internal.hpp"
+#include <numkit/value/argcheck.hpp>
 #include <numkit/value/error.hpp>
-
+#include <numkit/value/value.hpp>
 
 namespace numkit::linalg {
 
-keel::Tuple<Value, Value> ordschur(const Value &U, const Value &T,
-                                  const Value &select,
-                                  keel::Allocator *mr)
+namespace {
+
+void ordschur_select(const Value &u, const Value &t, const Value &select,
+                     keel::MutArrayRef<Value> outs, keel::Allocator *mr)
 {
-    detail::requireDoubleInput(U, "ordschur", "U", 1);
-    detail::requireDoubleInput(T, "ordschur", "T", 2);
+    argcheck::requireFloat(u, "ordschur", "U", 1);
+    argcheck::requireFloat(t, "ordschur", "T", 2);
     {
         const ValueType st = select.type();
         if (st != ValueType::DOUBLE && st != ValueType::COMPLEX
@@ -34,25 +33,26 @@ keel::Tuple<Value, Value> ordschur(const Value &U, const Value &T,
             && !isIntegerType(st))
             throw Error(keel::format("ordschur: input 3 (select) must be a numeric or"
                                      " logical vector (got a {} {} array).",
-                                     detail::shapeOf(select), mtypeName(st)),
+                                     select.shapeString(), mtypeName(st)),
                         0, 0, "ordschur", "", "numkit:ordschur:badSelect");
     }
-    if (U.dims().ndim() != 2 || T.dims().ndim() != 2)
+    if (u.dims().ndim() != 2 || t.dims().ndim() != 2)
         throw Error("ordschur: U and T must be 2D matrices", 0, 0, "ordschur", "", "numkit:ordschur:notMatrix");
-    const keel::usize n = keel::as<keel::usize>(T.dims().dim(0));
-    if (n != keel::as<keel::usize>(T.dims().dim(1)) ||
-        keel::as<keel::usize>(U.dims().dim(0)) != n ||
-        keel::as<keel::usize>(U.dims().dim(1)) != n)
+    const keel::usize n = keel::as<keel::usize>(t.dims().dim(0));
+    if (n != keel::as<keel::usize>(t.dims().dim(1)) ||
+        keel::as<keel::usize>(u.dims().dim(0)) != n ||
+        keel::as<keel::usize>(u.dims().dim(1)) != n)
         throw Error("ordschur: U and T must be n x n square matrices", 0, 0, "ordschur", "", "numkit:ordschur:badDims");
 
     if (select.numel() != n)
         throw Error("ordschur: select must have length n", 0, 0, "ordschur", "", "numkit:ordschur:badSelect");
 
-    const bool wantSingle = U.type() == ValueType::SINGLE || T.type() == ValueType::SINGLE;
+    const bool wantSingle = u.type() == ValueType::SINGLE || t.type() == ValueType::SINGLE;
     const ValueType rtype = wantSingle ? ValueType::SINGLE : ValueType::DOUBLE;
     if (n == 0) {
-        return {Value::matrix(0, 0, rtype, mr),
-                Value::matrix(0, 0, rtype, mr)};
+        if (!outs.empty()) outs[0] = Value::matrix(0, 0, rtype, mr);
+        if (outs.size() >= 2u) outs[1] = Value::matrix(0, 0, rtype, mr);
+        return;
     }
 
     auto U_out = Value::complexMatrix(n, n, mr);
@@ -60,8 +60,8 @@ keel::Tuple<Value, Value> ordschur(const Value &U, const Value &T,
     keel::c64 *Uc = U_out.complexDataMut();
     keel::c64 *Tc = T_out.complexDataMut();
 
-    T.copyAsComplex({Tc, n * n});
-    U.copyAsComplex({Uc, n * n});
+    t.copyAsComplex({Tc, n * n});
+    u.copyAsComplex({Uc, n * n});
 
     keel::ArenaTemp scratch = keel::get_scratch(mr);
     keel::Array<keel::u8> sel(n, scratch.allocator());
@@ -73,38 +73,48 @@ keel::Tuple<Value, Value> ordschur(const Value &U, const Value &T,
         keel::MutMatRef<keel::c64>({Tc, n * n}, n, n),
         mr);
 
-    return {detail::narrowDoubleToSingleIf(detail::narrow_if_real(U_out, mr), wantSingle, mr),
-            detail::narrowDoubleToSingleIf(detail::narrow_if_real(T_out, mr), wantSingle, mr)};
+    if (!outs.empty()) outs[0] = detail::narrowDoubleToSingleIf(detail::narrow_if_real(U_out, mr), wantSingle, mr);
+    if (outs.size() >= 2u) outs[1] = detail::narrowDoubleToSingleIf(detail::narrow_if_real(T_out, mr), wantSingle, mr);
 }
 
-keel::Tuple<Value, Value> ordschur(const Value &U, const Value &T,
-                                  keel::StringRef domain,
-                                  keel::Allocator *mr)
+void ordschur_domain(const Value &u, const Value &t, keel::StringRef domain,
+                     keel::MutArrayRef<Value> outs, keel::Allocator *mr)
 {
-    detail::requireDoubleInput(U, "ordschur", "U", 1);
-    detail::requireDoubleInput(T, "ordschur", "T", 2);
-    const keel::usize n = keel::as<keel::usize>(T.dims().dim(0));
-    Value select = Value::matrix(1, n, ValueType::LOGICAL, mr);
-    keel::u8 *sd = select.logicalDataMut();
-
-    for (keel::usize i = 0; i < n; ++i) {
-        keel::c64 val = T.elemAsComplex(i + i * n);
-        bool s = false;
-        if (domain == "lhp") {
-            s = (val.real() < 0.0);
-        } else if (domain == "rhp") {
-            s = (val.real() > 0.0);
-        } else if (domain == "uip") {
-            s = (keel::abs(val) < 1.0);
-        } else if (domain == "uop") {
-            s = (keel::abs(val) > 1.0);
-        } else {
-            throw Error(keel::format("ordschur: unknown domain keyword '{}'", domain), 0, 0, "ordschur", "", "numkit:ordschur:badDomain");
-        }
-        sd[i] = s ? 1 : 0;
+    argcheck::requireFloat(u, "ordschur", "U", 1);
+    argcheck::requireFloat(t, "ordschur", "T", 2);
+    const keel::usize n = keel::as<keel::usize>(t.dims().dim(0));
+    if (n == 0u) {
+        ordschur_select(u, t, Value::matrix(1u, 0u, ValueType::LOGICAL, mr), outs, mr);
+        return;
     }
 
-    return ordschur(U, T, select, mr);
+    keel::linalg::EigenClusterDomain dom{};
+    if (!keel::linalg::parse_eigen_cluster_domain(domain, dom))
+        throw Error(keel::format("ordschur: unknown domain keyword '{}'", domain), 0, 0, "ordschur", "", "numkit:ordschur:badDomain");
+
+    keel::ArenaTemp scratch = keel::get_scratch(mr);
+    keel::Array<keel::u8> sel(n, keel::u8{0}, scratch.allocator());
+    keel::linalg::ordschur_domain_mask(
+        t.viewMatComplex(scratch),
+        dom,
+        sel.as_mut_ref());
+    Value select = (n == 1u)
+        ? Value::logicalScalar(sel[0] != 0u, mr)
+        : Value::fromVector(sel.as_ref(), /*asRow=*/true, ValueType::LOGICAL, mr);
+
+    ordschur_select(u, t, select, outs, mr);
+}
+
+} // anonymous namespace
+
+void ordschur(const Value &u, const Value &t, const Value &clusters,
+              keel::MutArrayRef<Value> outs, keel::Allocator *mr)
+{
+    if (clusters.isChar() || clusters.isString()) {
+        ordschur_domain(u, t, clusters.toString(), outs, mr);
+    } else {
+        ordschur_select(u, t, clusters, outs, mr);
+    }
 }
 
 } // namespace numkit::linalg

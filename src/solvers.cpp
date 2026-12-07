@@ -1,95 +1,31 @@
-// toolboxes/linalg/src/solvers.cpp
-//
-// linsolve / lsqminnorm / lsqnonneg — Value adapters over keel::linalg kernels.
+// Linear-system solvers: linsolve, lsqminnorm, lsqnonneg.
 
-#include <keel/core.h>
 #include <keel/algo.h>
-#include <keel/memory.h>
 #include <keel/arena.h>
 #include <keel/array.h>
-#include <keel/string.h>
 #include <keel/complex.h>
+#include <keel/core.h>
 #include <keel/linalg.h>
 #include <keel/math.h>
-#include <numkit/linalg/solvers.hpp>
-#include <numkit/linalg/decompositions.hpp>
-#include "linalg_detail.hpp"
-
-#include <numkit/linalg/pseudo_subspace.hpp>
+#include <keel/memory.h>
+#include <keel/string.h>
+#include <numkit/linalg.hpp>
 #include <numkit/ops/la_solve.hpp>
 
-// Compute-only TU: Value substrate + Error, no engine. The linsolve /
-// lsqminnorm / lsqnonneg builtins (CallContext wrappers) live in
-// solvers_reg.cpp.
-#include <numkit/value/value.hpp>
+#include "linalg_internal.hpp"
+#include <numkit/value/argcheck.hpp>
 #include <numkit/value/error.hpp>
-
+#include <numkit/value/value.hpp>
 
 namespace numkit::linalg {
 
-Value linsolve(const Value &A, const Value &B, keel::Allocator *mr)
+namespace detail {
+
+Value lsqminnorm_impl(const Value &A, const Value &B, bool have_tol, keel::f64 tol_user,
+                      keel::Allocator *mr)
 {
-    detail::requireDoubleInput(A, "linsolve", "A", 1);
-    detail::requireDoubleInput(B, "linsolve", "B", 2);
-    if (A.dims().ndim() != 2 || B.dims().ndim() != 2)
-        throw Error("linsolve: A and B must be 2D matrices",
-                    0, 0, "linsolve", "", "numkit:linsolve:notMatrix");
-    const keel::usize m = keel::as<keel::usize>(A.dims().dim(0));
-    const keel::usize n = keel::as<keel::usize>(A.dims().dim(1));
-    const keel::usize mb = keel::as<keel::usize>(B.dims().dim(0));
-    const keel::usize nrhs = keel::as<keel::usize>(B.dims().dim(1));
-    if (m != mb)
-        throw Error("linsolve: A and B must have the same number of rows",
-                    0, 0, "linsolve", "", "numkit:linsolve:badDims");
-
-    const bool wantSingle = A.type() == ValueType::SINGLE || B.type() == ValueType::SINGLE;
-    Value Aw = detail::widenSingleToDouble(A, mr);
-    Value Bw = detail::widenSingleToDouble(B, mr);
-
-    if (Aw.isComplex() || Bw.isComplex()) {
-        if (m < n) {
-            throw Error("linsolve: complex wide matrices (m < n) deferred",
-                        0, 0, "linsolve", "", "numkit:linsolve:wide");
-        }
-        keel::ArenaTemp scratch = keel::get_scratch(mr);
-        keel::Array<keel::c64> A_buf(m * n, scratch.allocator());
-        keel::Array<keel::c64> B_buf(m * nrhs, scratch.allocator());
-
-        if (Aw.isComplex()) {
-            keel::copy(Aw.complexData(), Aw.complexData() + m * n, A_buf.begin());
-        } else {
-            const keel::f64 *ad = Aw.doubleData();
-            for (keel::usize i = 0; i < m * n; ++i) A_buf[i] = ad[i];
-        }
-        if (Bw.isComplex()) {
-            keel::copy(Bw.complexData(), Bw.complexData() + m * nrhs, B_buf.begin());
-        } else {
-            const keel::f64 *bd = Bw.doubleData();
-            for (keel::usize i = 0; i < m * nrhs; ++i) B_buf[i] = bd[i];
-        }
-
-        Value out = Value::complexMatrix(n, nrhs, mr);
-        if (!numkit::ops::la_solve(A_buf.data(), m, n, B_buf.data(), nrhs, out.complexDataMut(), mr)) {
-            throw Error("linsolve: A is singular or rank-deficient",
-                        0, 0, "linsolve", "", "numkit:linsolve:singular");
-        }
-        return detail::narrowDoubleToSingleIf(detail::narrow_if_real(out, mr), wantSingle, mr);
-    }
-
-    keel::ArenaTemp scratch = keel::get_scratch(mr);
-    auto out = Value::matrix(n, nrhs, ValueType::DOUBLE, mr);
-    if (!numkit::ops::la_solve(Aw.doubleData(), m, n, Bw.doubleData(), nrhs,
-                        out.doubleDataMut(), scratch.allocator()))
-        throw Error("linsolve: A is singular or rank-deficient",
-                    0, 0, "linsolve", "", "numkit:linsolve:singular");
-    return detail::narrowDoubleToSingleIf(out, wantSingle, mr);
-}
-
-Value lsqminnorm(const Value &A, const Value &B, bool have_tol, keel::f64 tol_user,
-                 keel::Allocator *mr)
-{
-    detail::requireDoubleInput(A, "lsqminnorm", "A", 1);
-    detail::requireDoubleInput(B, "lsqminnorm", "B", 2);
+    argcheck::requireFloat(A, "lsqminnorm", "A", 1);
+    argcheck::requireFloat(B, "lsqminnorm", "B", 2);
     if (A.dims().is3D() || B.dims().is3D())
         throw Error("lsqminnorm: inputs must be 2D",
                     0, 0, "lsqminnorm", "", "numkit:lsqminnorm:Not2D");
@@ -100,18 +36,14 @@ Value lsqminnorm(const Value &A, const Value &B, bool have_tol, keel::f64 tol_us
                     0, 0, "lsqminnorm", "", "numkit:lsqminnorm:DimMismatch");
 
     const bool wantSingle = A.type() == ValueType::SINGLE || B.type() == ValueType::SINGLE;
-    Value Ap = detail::widenSingleToDouble(pinv(A, have_tol ? tol_user : -1.0, mr), mr);
+    Value Ap = detail::widenSingleToDouble(detail::pinv_impl(A, have_tol ? tol_user : -1.0, mr), mr);
     Value Bw = detail::widenSingleToDouble(B, mr);
     const keel::usize N = Ap.dims().rows();
     const keel::usize nrhs = Bw.dims().cols();
     if (Ap.isComplex() || Bw.isComplex()) {
         keel::ArenaTemp scratch = keel::get_scratch(mr);
-        keel::Array<keel::c64> apc(N * M, scratch.allocator());
-        keel::Array<keel::c64> bwc(M * nrhs, scratch.allocator());
-        for (keel::usize i = 0; i < N * M; ++i)
-            apc[i] = Ap.isComplex() ? Ap.complexData()[i] : keel::c64(Ap.doubleData()[i], 0.0);
-        for (keel::usize i = 0; i < M * nrhs; ++i)
-            bwc[i] = Bw.isComplex() ? Bw.complexData()[i] : keel::c64(Bw.doubleData()[i], 0.0);
+        const auto apc = Ap.viewComplex(scratch);
+        const auto bwc = Bw.viewComplex(scratch);
         Value out = Value::complexMatrix(N, nrhs, mr);
         if (N > 0 && M > 0 && nrhs > 0) {
             keel::linalg::blas::gemm(
@@ -135,60 +67,113 @@ Value lsqminnorm(const Value &A, const Value &B, bool have_tol, keel::f64 tol_us
     return detail::narrowDoubleToSingleIf(out, wantSingle, mr);
 }
 
-NnlsResult
-lsqnonneg_impl(const Value &C, const Value &d, keel::Allocator *mr)
+} // namespace detail
+
+Value linsolve(const Value &a, const Value &b, const Value &opts, keel::Allocator *mr)
 {
-    if (C.dims().is3D() || d.dims().is3D())
+    (void)opts;
+    argcheck::requireFloat(a, "linsolve", "A", 1);
+    argcheck::requireFloat(b, "linsolve", "B", 2);
+    if (a.dims().ndim() != 2 || b.dims().ndim() != 2)
+        throw Error("linsolve: A and B must be 2D matrices",
+                    0, 0, "linsolve", "", "numkit:linsolve:notMatrix");
+    const keel::usize m = keel::as<keel::usize>(a.dims().dim(0));
+    const keel::usize n = keel::as<keel::usize>(a.dims().dim(1));
+    const keel::usize mb = keel::as<keel::usize>(b.dims().dim(0));
+    const keel::usize nrhs = keel::as<keel::usize>(b.dims().dim(1));
+    if (m != mb)
+        throw Error("linsolve: A and B must have the same number of rows",
+                    0, 0, "linsolve", "", "numkit:linsolve:badDims");
+
+    const bool wantSingle = a.type() == ValueType::SINGLE || b.type() == ValueType::SINGLE;
+    Value Aw = detail::widenSingleToDouble(a, mr);
+    Value Bw = detail::widenSingleToDouble(b, mr);
+
+    if (Aw.isComplex() || Bw.isComplex()) {
+        if (m < n) {
+            throw Error("linsolve: complex wide matrices (m < n) deferred",
+                        0, 0, "linsolve", "", "numkit:linsolve:wide");
+        }
+        keel::ArenaTemp scratch = keel::get_scratch(mr);
+        keel::Array<keel::c64> A_buf = Aw.toComplexArray(scratch.allocator());
+        keel::Array<keel::c64> B_buf = Bw.toComplexArray(scratch.allocator());
+
+        Value out = Value::complexMatrix(n, nrhs, mr);
+        if (!numkit::ops::la_solve(A_buf.data(), m, n, B_buf.data(), nrhs, out.complexDataMut(), mr)) {
+            throw Error("linsolve: A is singular or rank-deficient",
+                        0, 0, "linsolve", "", "numkit:linsolve:singular");
+        }
+        return detail::narrowDoubleToSingleIf(detail::narrow_if_real(out, mr), wantSingle, mr);
+    }
+
+    keel::ArenaTemp scratch = keel::get_scratch(mr);
+    auto out = Value::matrix(n, nrhs, ValueType::DOUBLE, mr);
+    if (!numkit::ops::la_solve(Aw.doubleData(), m, n, Bw.doubleData(), nrhs,
+                               out.doubleDataMut(), scratch.allocator()))
+        throw Error("linsolve: A is singular or rank-deficient",
+                    0, 0, "linsolve", "", "numkit:linsolve:singular");
+    return detail::narrowDoubleToSingleIf(out, wantSingle, mr);
+}
+
+Value lsqminnorm(const Value &a, const Value &b, const Value &tol, keel::Allocator *mr)
+{
+    const bool have_tol = !tol.isUnset();
+    const keel::f64 tol_user = have_tol ? tol.toScalar() : 0.0;
+    return detail::lsqminnorm_impl(a, b, have_tol, tol_user, mr);
+}
+
+void lsqnonneg(const Value &c, const Value &d, const Value &opts,
+               keel::MutArrayRef<Value> outs, keel::Allocator *mr)
+{
+    (void)opts;
+    if (c.dims().is3D() || d.dims().is3D())
         throw Error("lsqnonneg: inputs must be 2D",
                     0, 0, "lsqnonneg", "", "numkit:lsqnonneg:Not2D");
-    if (C.isComplex() || d.isComplex())
+    if (c.isComplex() || d.isComplex())
         throw Error("lsqnonneg: real-only inputs in v1",
                     0, 0, "lsqnonneg", "", "numkit:lsqnonneg:NoComplex");
-    const keel::usize M = C.dims().rows();
-    const keel::usize N = C.dims().cols();
+    const keel::usize M = c.dims().rows();
+    const keel::usize N = c.dims().cols();
     if (d.numel() != M)
         throw Error("lsqnonneg: C and d must have compatible sizes",
                     0, 0, "lsqnonneg", "", "numkit:lsqnonneg:DimMismatch");
 
-    const bool wantSingle = C.type() == ValueType::SINGLE || d.type() == ValueType::SINGLE;
-    Value Cw = detail::widenSingleToDouble(C, mr);
+    const bool wantSingle = c.type() == ValueType::SINGLE || d.type() == ValueType::SINGLE;
+    Value Cw = detail::widenSingleToDouble(c, mr);
 
     keel::ArenaTemp scratch = keel::get_scratch(mr);
-    keel::Array<keel::f64> db(M, scratch.allocator());
-    for (keel::usize i = 0; i < M; ++i) db[i] = d.elemAsDouble(i);
+    const auto db = d.viewDouble(scratch);
 
-    NnlsResult R;
-    R.exitflag = 1;
-    R.algorithm = keel::String::from("active-set", mr);
-    R.message = keel::String::from("Optimization terminated.", mr);
-    R.x = Value::matrix(N, 1, ValueType::DOUBLE, mr);
-    R.residual = Value::matrix(M, 1, ValueType::DOUBLE, mr);
+    Value x = Value::matrix(N, 1, ValueType::DOUBLE, mr);
+    Value residual = Value::matrix(M, 1, ValueType::DOUBLE, mr);
 
     keel::linalg::NnlsStats st{};
     if (M == 0 || N == 0) {
         if (M > 0) {
-            keel::f64 *rd = R.residual.doubleDataMut();
-            keel::f64 rn = 0.0;
-            for (keel::usize i = 0; i < M; ++i) {
-                rd[i] = db[i];
-                rn += db[i] * db[i];
-            }
-            st.resnorm = rn;
+            keel::copy_n(db.data(), M, residual.doubleDataMut());
+            st.resnorm = keel::linalg::blas::dot(M, db.data(), db.data());
         }
         st.converged = true;
     } else {
         st = keel::linalg::lsqnonneg(
                  keel::MatRef<keel::f64>({Cw.doubleData(), M * N}, M, N),
-                 db.as_ref(),
-                 keel::MutArrayRef<keel::f64>(R.x.doubleDataMut(), N),
-                 keel::MutArrayRef<keel::f64>(R.residual.doubleDataMut(), M),
+                 db,
+                 keel::MutArrayRef<keel::f64>(x.doubleDataMut(), N),
+                 keel::MutArrayRef<keel::f64>(residual.doubleDataMut(), M),
                  mr).value_or(keel::linalg::NnlsStats{});
     }
-    R.resnorm = st.resnorm;
-    R.iterations = keel::as<keel::i32>(st.iterations);
-    R.x = detail::narrowDoubleToSingleIf(R.x, wantSingle, mr);
-    R.residual = detail::narrowDoubleToSingleIf(R.residual, wantSingle, mr);
-    return R;
+
+    if (!outs.empty()) outs[0] = detail::narrowDoubleToSingleIf(x, wantSingle, mr);
+    if (outs.size() >= 2u) outs[1] = detail::narrowDoubleToSingleIf(Value::scalar(st.resnorm, mr), wantSingle, mr);
+    if (outs.size() >= 3u) outs[2] = detail::narrowDoubleToSingleIf(residual, wantSingle, mr);
+    if (outs.size() >= 4u) outs[3] = Value::scalar(1.0, mr);
+    if (outs.size() >= 5u) {
+        Value out_struct = Value::structure(mr);
+        out_struct.field("iterations") = Value::scalar(keel::as<keel::f64>(st.iterations), mr);
+        out_struct.field("algorithm") = Value::fromString("active-set", mr);
+        out_struct.field("message") = Value::fromString("Optimization terminated.", mr);
+        outs[4] = keel::move(out_struct);
+    }
 }
 
 } // namespace numkit::linalg

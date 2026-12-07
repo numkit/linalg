@@ -1,152 +1,81 @@
-// toolboxes/linalg/src/eigs.cpp
-//
 // eigs & svds: Subset of eigenvalues / singular values.
 
-#include <keel/core.h>
 #include <keel/algo.h>
-#include <keel/tuple.h>
-#include <keel/format.h>
-#include <keel/memory.h>
-#include <keel/ref.h>
-#include <keel/string.h>
 #include <keel/arena.h>
 #include <keel/array.h>
 #include <keel/complex.h>
+#include <keel/core.h>
+#include <keel/format.h>
+#include <keel/linalg.h>
 #include <keel/math.h>
+#include <keel/memory.h>
+#include <keel/ref.h>
+#include <keel/string.h>
+#include <keel/tuple.h>
 #include <keel/utf8.h>
-#include <numkit/linalg/eigs.hpp>
-#include <numkit/linalg/eig.hpp>
-#include <numkit/linalg/decompositions.hpp>
-#include "linalg_detail.hpp"
+#include <numkit/linalg.hpp>
 
-#include <numkit/value/value.hpp>
+#include "linalg_internal.hpp"
+#include <numkit/value/argcheck.hpp>
 #include <numkit/value/error.hpp>
-
+#include <numkit/value/value.hpp>
 
 namespace numkit::linalg {
 
 namespace {
 
-struct EigenPair {
-    keel::c64 val;
-    keel::usize original_index;
-};
-
-bool isFiniteComplex(const keel::c64 &c) {
-    return keel::is_finite(c.real()) && keel::is_finite(c.imag());
-}
-
-void sortEigenPairsBySigma(keel::Array<EigenPair> &pairs, keel::usize k, const Value &sigma)
+void parseSigmaOpt(const Value &sigma, keel::linalg::EigsSigmaMode &mode, keel::c64 &shiftVal)
 {
-    enum class Mode { LargestAbs, SmallestAbs, LargestReal, SmallestReal, BothEndsReal, Shift };
-    Mode mode = Mode::LargestAbs;
-    keel::c64 shiftVal(0.0, 0.0);
+    mode = keel::linalg::EigsSigmaMode::LargestAbs;
+    shiftVal = keel::c64(0.0, 0.0);
+    if (sigma.isUnset() || sigma.isEmpty()) return;
 
-    if (!sigma.isEmpty()) {
-        if (sigma.isChar() || sigma.isString()) {
-            keel::String raw = sigma.toString();
-            keel::StringRef sr = raw.as_ref();
-            if (sr.equals_ignore_ascii_case("largestabs") || sr.equals_ignore_ascii_case("lm")) mode = Mode::LargestAbs;
-            else if (sr.equals_ignore_ascii_case("smallestabs") || sr.equals_ignore_ascii_case("sm")) mode = Mode::SmallestAbs;
-            else if (sr.equals_ignore_ascii_case("largestreal") || sr.equals_ignore_ascii_case("lr") || sr.equals_ignore_ascii_case("la")) mode = Mode::LargestReal;
-            else if (sr.equals_ignore_ascii_case("smallestreal") || sr.equals_ignore_ascii_case("sr") || sr.equals_ignore_ascii_case("sa")) mode = Mode::SmallestReal;
-            else if (sr.equals_ignore_ascii_case("bothendsreal") || sr.equals_ignore_ascii_case("be")) mode = Mode::BothEndsReal;
-            else {
-                keel::String lower;
-                for (char c : sr)
-                    lower.push_back(keel::to_ascii_lower(c));
-                throw Error(keel::format("eigs: unknown sigma option '{}'", lower),
-                            0, 0, "eigs", "", "numkit:eigs:badSigma");
-            }
-        } else if (sigma.isNumeric() && sigma.isScalar()) {
-            mode = Mode::Shift;
-            shiftVal = sigma.isComplex() ? sigma.complexData()[0] : keel::c64(sigma.toScalar(), 0.0);
-        }
+    if (sigma.isChar() || sigma.isString()) {
+        keel::String raw = sigma.toString();
+        if (keel::linalg::parse_eigs_sigma_mode(raw.as_ref(), mode)) return;
+        raw.to_ascii_lower_in_place();
+        throw Error(keel::format("eigs: unknown sigma option '{}'", raw),
+                    0, 0, "eigs", "", "numkit:eigs:badSigma");
     }
-
-    keel::stable_sort(pairs.begin(), pairs.end(), [&](const EigenPair &a, const EigenPair &b) {
-        const bool fa = isFiniteComplex(a.val);
-        const bool fb = isFiniteComplex(b.val);
-        if (fa != fb) return fa; // finite always before Inf/NaN
-        if (!fa) return false;
-        switch (mode) {
-        case Mode::LargestAbs:
-            return keel::abs(a.val) > keel::abs(b.val);
-        case Mode::SmallestAbs:
-            return keel::abs(a.val) < keel::abs(b.val);
-        case Mode::LargestReal:
-        case Mode::BothEndsReal:
-            return a.val.real() > b.val.real();
-        case Mode::SmallestReal:
-            return a.val.real() < b.val.real();
-        case Mode::Shift:
-            return keel::abs(a.val - shiftVal) < keel::abs(b.val - shiftVal);
-        }
-        return keel::abs(a.val) > keel::abs(b.val);
-    });
-
-    if (mode == Mode::BothEndsReal && k > 1 && pairs.size() > 1) {
-        keel::usize numFinite = 0;
-        while (numFinite < pairs.size() && isFiniteComplex(pairs[numFinite].val))
-            ++numFinite;
-        if (numFinite > 1) {
-            keel::SmallArray<EigenPair, 64> reordered;
-            reordered.reserve(pairs.size());
-            keel::usize lo = 0, hi = numFinite - 1;
-            while (lo <= hi && reordered.size() < k) {
-                reordered.push_back(pairs[lo++]);
-                if (lo <= hi && reordered.size() < k)
-                    reordered.push_back(pairs[hi--]);
-            }
-            for (keel::usize i = 0; i < reordered.size(); ++i)
-                pairs[i] = reordered[i];
-        }
+    if (sigma.isNumeric() && sigma.isScalar()) {
+        mode = keel::linalg::EigsSigmaMode::Shift;
+        shiftVal = sigma.isComplex() ? sigma.complexData()[0] : keel::c64(sigma.toScalar(), 0.0);
     }
 }
 
-keel::Tuple<Value, Value> eig_auto(const Value &A, keel::Allocator *mr) {
-    if (!A.isComplex() && isSymmetricApprox(A, 1e-10)) {
-        return eig_symmetric(A, mr);
-    }
-    return eig_general_VD(A, mr);
+keel::Tuple<Value, Value> eig_auto(const Value &A, keel::Allocator *mr)
+{
+    if (!A.isComplex() && detail::isSymmetricApprox(A, 1e-10))
+        return detail::eig_symmetric(A, mr);
+    return detail::eig_general_VD(A, mr);
 }
 
 keel::Tuple<Value, Value> eigs_from_VD(const Value &V, const Value &D, keel::usize n,
-                                      keel::usize k, const Value &sigma, bool wantSingle,
-                                      keel::Allocator *mr)
+                                       keel::usize k, const Value &sigma, bool wantSingle,
+                                       keel::Allocator *mr)
 {
+    keel::linalg::EigsSigmaMode mode{};
+    keel::c64 shift(0.0, 0.0);
+    parseSigmaOpt(sigma, mode, shift);
+
     keel::ArenaTemp scratch = keel::get_scratch(mr);
-    keel::Array<EigenPair> pairs(n, scratch.allocator());
-
-    for (keel::usize i = 0; i < n; ++i) {
-        pairs[i].original_index = i;
-        pairs[i].val = D.elemAsComplex(i + i * n);
-    }
-
-    sortEigenPairsBySigma(pairs, k, sigma);
-
-    auto Vv = V.viewComplex(scratch);
+    const Value diagD = D.diagCol(scratch.allocator());
     auto Vk = Value::complexMatrix(n, k, mr);
     auto Dk = Value::complexMatrix(k, k, mr);
-    keel::c64 *vkd = Vk.complexDataMut();
-    keel::c64 *dkd = Dk.complexDataMut();
-    keel::fill(dkd, dkd + k * k, keel::c64(0.0, 0.0));
-
-    for (keel::usize col = 0; col < k; ++col) {
-        keel::usize orig_col = pairs[col].original_index;
-        dkd[col + col * k] = pairs[col].val;
-        keel::copy_n(Vv.data() + orig_col * n, n, vkd + col * n);
-    }
+    keel::linalg::select_eigs_pairs(
+        V.viewMatComplex(scratch), diagD.viewComplex(scratch),
+        k, mode, shift,
+        keel::MutMatRef<keel::c64>({Vk.complexDataMut(), n * k}, n, k),
+        keel::MutMatRef<keel::c64>({Dk.complexDataMut(), k * k}, k, k),
+        scratch.allocator());
 
     return {detail::narrowDoubleToSingleIf(detail::narrow_if_real(Vk, mr), wantSingle, mr),
             detail::narrowDoubleToSingleIf(detail::narrow_if_real(Dk, mr), wantSingle, mr)};
 }
 
-} // anonymous namespace
-
-Value eigs_values(const Value &A, keel::usize k, const Value &sigma, keel::Allocator *mr)
+Value eigs_values_impl(const Value &A, keel::usize k, const Value &sigma, keel::Allocator *mr)
 {
-    detail::requireDoubleInput(A, "eigs");
+    argcheck::requireFloat(A, "eigs", "A", 1);
     if (A.dims().ndim() != 2)
         throw Error("eigs: input must be a 2D matrix", 0, 0, "eigs", "", "numkit:eigs:notMatrix");
     const keel::usize n = keel::as<keel::usize>(A.dims().dim(0));
@@ -158,37 +87,28 @@ Value eigs_values(const Value &A, keel::usize k, const Value &sigma, keel::Alloc
         return Value::matrix(0, 1, wantSingle ? ValueType::SINGLE : ValueType::DOUBLE, mr);
     if (k > n) k = n;
 
+    keel::linalg::EigsSigmaMode mode{};
+    keel::c64 shift(0.0, 0.0);
+    parseSigmaOpt(sigma, mode, shift);
+
     Value Aw = detail::widenSingleToDouble(A, mr);
-    Value ev = (Aw.isComplex() || !isSymmetricApprox(Aw, 1e-10))
-                   ? eig_general_values(Aw, mr)
-                   : eig_values(Aw, mr);
-    const keel::usize num_eig = ev.numel();
+    Value ev = (Aw.isComplex() || !detail::isSymmetricApprox(Aw, 1e-10))
+                   ? detail::eig_general_values(Aw, mr)
+                   : detail::eig_values(Aw, mr);
 
     keel::ArenaTemp scratch = keel::get_scratch(mr);
-    keel::Array<EigenPair> pairs(num_eig, scratch.allocator());
-
-    for (keel::usize i = 0; i < num_eig; ++i) {
-        pairs[i].original_index = i;
-        pairs[i].val = ev.isComplex() ? ev.complexData()[i] : keel::c64(ev.doubleData()[i], 0.0);
-    }
-
-    sortEigenPairsBySigma(pairs, k, sigma);
-
     Value out = Value::complexMatrix(k, 1, mr);
-    keel::c64 *od = out.complexDataMut();
-    for (keel::usize i = 0; i < k; ++i) od[i] = pairs[i].val;
+    keel::linalg::select_eigs_values(
+        ev.viewComplex(scratch), k, mode, shift,
+        keel::MutArrayRef<keel::c64>(out.complexDataMut(), k),
+        scratch.allocator());
 
     return detail::narrowDoubleToSingleIf(detail::narrow_if_real(out, mr), wantSingle, mr);
 }
 
-Value eigs_values(const Value &A, keel::usize k, keel::Allocator *mr)
+keel::Tuple<Value, Value> eigs_vd_impl(const Value &A, keel::usize k, const Value &sigma, keel::Allocator *mr)
 {
-    return eigs_values(A, k, Value(), mr);
-}
-
-keel::Tuple<Value, Value> eigs(const Value &A, keel::usize k, const Value &sigma, keel::Allocator *mr)
-{
-    detail::requireDoubleInput(A, "eigs");
+    argcheck::requireFloat(A, "eigs", "A", 1);
     if (A.dims().ndim() != 2)
         throw Error("eigs: input must be a 2D matrix", 0, 0, "eigs", "", "numkit:eigs:notMatrix");
     const keel::usize n = keel::as<keel::usize>(A.dims().dim(0));
@@ -208,16 +128,11 @@ keel::Tuple<Value, Value> eigs(const Value &A, keel::usize k, const Value &sigma
     return eigs_from_VD(V, D, n, k, sigma, wantSingle, mr);
 }
 
-keel::Tuple<Value, Value> eigs(const Value &A, keel::usize k, keel::Allocator *mr)
+keel::Tuple<Value, Value> eigs_gen_vd_impl(const Value &A, const Value &B, keel::usize k,
+                                           const Value &sigma, keel::Allocator *mr)
 {
-    return eigs(A, k, Value(), mr);
-}
-
-keel::Tuple<Value, Value> eigs_generalized(const Value &A, const Value &B, keel::usize k,
-                                          const Value &sigma, keel::Allocator *mr)
-{
-    detail::requireDoubleInput(A, "eigs");
-    detail::requireDoubleInput(B, "eigs", "B");
+    argcheck::requireFloat(A, "eigs", "A", 1);
+    argcheck::requireFloat(B, "eigs", "B", 2);
     if (A.dims().ndim() != 2 || B.dims().ndim() != 2)
         throw Error("eigs: inputs must be 2D matrices", 0, 0, "eigs", "", "numkit:eigs:notMatrix");
     const keel::usize n = keel::as<keel::usize>(A.dims().dim(0));
@@ -240,126 +155,124 @@ keel::Tuple<Value, Value> eigs_generalized(const Value &A, const Value &B, keel:
         keel::StringRef sr = raw.as_ref();
         if (sr.equals_ignore_ascii_case("smallestabs") || sr.equals_ignore_ascii_case("sm")) {
             Value Vk, Dk;
-            if (try_eigs_generalized_smallestabs(A, B, k, Vk, Dk, mr)) {
+            if (detail::try_eigs_generalized_smallestabs(A, B, k, Vk, Dk, mr))
                 return {keel::move(Vk), keel::move(Dk)};
-            }
         }
     }
 
-    auto [V, D] = eig_generalized_VD(A, B, mr);
+    auto [V, D] = detail::eig_generalized_VD(A, B, mr);
     return eigs_from_VD(V, D, n, k, sigma, wantSingle, mr);
 }
 
-Value eigs_generalized_values(const Value &A, const Value &B, keel::usize k,
-                              const Value &sigma, keel::Allocator *mr)
+Value eigs_gen_values_impl(const Value &A, const Value &B, keel::usize k,
+                           const Value &sigma, keel::Allocator *mr)
 {
-    auto [V, D] = eigs_generalized(A, B, k, sigma, mr);
+    auto [V, D] = eigs_gen_vd_impl(A, B, k, sigma, mr);
     (void)V;
-    const keel::usize m = keel::as<keel::usize>(D.dims().dim(0));
-    if (D.isComplex()) {
-        auto out = Value::complexMatrix(m, 1, mr);
-        const keel::c64 *dd = D.complexData();
-        keel::c64 *od = out.complexDataMut();
-        for (keel::usize i = 0; i < m; ++i) od[i] = dd[i + i * m];
-        return out;
+    return D.diagCol(mr);
+}
+
+} // anonymous namespace
+
+void eigs(const Value &a, keel::ArrayRef<Value> opts,
+          keel::MutArrayRef<Value> outs, keel::Allocator *mr)
+{
+    argcheck::checkNargin(1u + opts.size(), 1u, 6u, "eigs");
+
+    bool hasB = false;
+    if (!opts.empty() && !opts[0].isUnset() && !opts[0].isEmpty()
+        && !opts[0].isChar() && !opts[0].isString() && !opts[0].isStruct()) {
+        if (!opts[0].isScalar()) {
+            hasB = true;
+        } else if (a.dims().rows() == 1 && a.dims().cols() == 1
+                   && opts.size() >= 2u && !opts[1].isUnset()
+                   && opts[1].isNumeric() && opts[1].isScalar()) {
+            hasB = true;
+        }
     }
-    const bool wantSingle = (D.type() == ValueType::SINGLE);
-    auto out = Value::matrix(m, 1, ValueType::DOUBLE, mr);
-    for (keel::usize i = 0; i < m; ++i)
-        out.doubleDataMut()[i] = D.elemAsDouble(i + i * m);
-    return detail::narrowDoubleToSingleIf(out, wantSingle, mr);
+
+    const keel::usize kIdx = hasB ? 1u : 0u;
+    const keel::usize sigmaIdx = hasB ? 2u : 1u;
+
+    keel::usize k = 6u;
+    if (opts.size() > kIdx && !opts[kIdx].isUnset() && !opts[kIdx].isEmpty() && !opts[kIdx].isStruct()) {
+        k = keel::as<keel::usize>(argcheck::expectedPositiveInteger(
+            argcheck::expectedReal(opts[kIdx], keel::as<keel::i32>(kIdx + 2u), "k", "eigs"),
+            keel::as<keel::i32>(kIdx + 2u), "k", "eigs"));
+    }
+
+    Value sigma;
+    if (opts.size() > sigmaIdx && !opts[sigmaIdx].isUnset() && !opts[sigmaIdx].isEmpty() && !opts[sigmaIdx].isStruct()) {
+        sigma = opts[sigmaIdx];
+    }
+
+    if (outs.size() <= 1u) {
+        if (!outs.empty()) {
+            outs[0] = hasB ? eigs_gen_values_impl(a, opts[0], k, sigma, mr)
+                           : eigs_values_impl(a, k, sigma, mr);
+        }
+        return;
+    }
+
+    auto [V, D] = hasB ? eigs_gen_vd_impl(a, opts[0], k, sigma, mr)
+                       : eigs_vd_impl(a, k, sigma, mr);
+    outs[0] = keel::move(V);
+    outs[1] = keel::move(D);
+    if (outs.size() >= 3u) outs[2] = Value::scalar(0.0, mr);
 }
 
-Value svds_values(const Value &A, keel::usize k, keel::Allocator *mr)
+void svds(const Value &a, const Value &k_val, const Value &sigma, const Value &opts,
+          keel::MutArrayRef<Value> outs, keel::Allocator *mr)
 {
-    detail::requireDoubleInput(A, "svds");
-    if (A.dims().ndim() != 2)
+    (void)sigma;
+    (void)opts;
+    argcheck::requireFloat(a, "svds", "A", 1);
+    if (a.dims().ndim() != 2)
         throw Error("svds: input must be a 2D matrix", 0, 0, "svds", "", "numkit:svds:notMatrix");
-    const keel::usize m = keel::as<keel::usize>(A.dims().dim(0));
-    const keel::usize n = keel::as<keel::usize>(A.dims().dim(1));
+    keel::usize k = (!k_val.isUnset() && !k_val.isEmpty())
+        ? keel::as<keel::usize>(argcheck::expectedPositiveInteger(
+            argcheck::expectedReal(k_val, 2, "k", "svds"), 2, "k", "svds"))
+        : 6u;
+
+    const keel::usize m = keel::as<keel::usize>(a.dims().dim(0));
+    const keel::usize n = keel::as<keel::usize>(a.dims().dim(1));
     const keel::usize min_mn = keel::min(m, n);
-
-    const bool wantSingle = A.type() == ValueType::SINGLE;
-    if (min_mn == 0 || k == 0)
-        return Value::matrix(0, 1, wantSingle ? ValueType::SINGLE : ValueType::DOUBLE, mr);
-    if (k > min_mn) k = min_mn;
-
-    Value Aw = detail::widenSingleToDouble(A, mr);
-    Value sv = svd_values(Aw, mr);
-    Value out = Value::matrix(k, 1, ValueType::DOUBLE, mr);
-    keel::copy(sv.doubleData(), sv.doubleData() + k, out.doubleDataMut());
-
-    return detail::narrowDoubleToSingleIf(out, wantSingle, mr);
-}
-
-keel::Tuple<Value, Value, Value> svds(const Value &A, keel::usize k, keel::Allocator *mr)
-{
-    detail::requireDoubleInput(A, "svds");
-    if (A.dims().ndim() != 2)
-        throw Error("svds: input must be a 2D matrix", 0, 0, "svds", "", "numkit:svds:notMatrix");
-    const keel::usize m = keel::as<keel::usize>(A.dims().dim(0));
-    const keel::usize n = keel::as<keel::usize>(A.dims().dim(1));
-    const keel::usize min_mn = keel::min(m, n);
-
-    const bool wantSingle = A.type() == ValueType::SINGLE;
+    const bool wantSingle = a.type() == ValueType::SINGLE;
     const ValueType rtype = wantSingle ? ValueType::SINGLE : ValueType::DOUBLE;
+
+    if (outs.size() <= 1u) {
+        if (min_mn == 0 || k == 0) {
+            if (!outs.empty()) outs[0] = Value::matrix(0, 1, rtype, mr);
+            return;
+        }
+        if (k > min_mn) k = min_mn;
+        Value Aw = detail::widenSingleToDouble(a, mr);
+        Value sv = detail::svd_values(Aw, mr);
+        Value out = Value::matrix(k, 1, ValueType::DOUBLE, mr);
+        keel::copy(sv.doubleData(), sv.doubleData() + k, out.doubleDataMut());
+        if (!outs.empty()) outs[0] = detail::narrowDoubleToSingleIf(out, wantSingle, mr);
+        return;
+    }
+
     if (min_mn == 0 || k == 0) {
-        return {Value::matrix(m, 0, rtype, mr),
-                Value::matrix(0, 0, rtype, mr),
-                Value::matrix(n, 0, rtype, mr)};
+        outs[0] = Value::matrix(m, 0, rtype, mr);
+        outs[1] = Value::matrix(0, 0, rtype, mr);
+        if (outs.size() >= 3u) outs[2] = Value::matrix(n, 0, rtype, mr);
+        return;
     }
     if (k > min_mn) k = min_mn;
 
-    Value Aw = detail::widenSingleToDouble(A, mr);
-    auto [U, S, V] = svd_decompose(Aw, mr);
+    Value Aw = detail::widenSingleToDouble(a, mr);
+    auto [U, S, V] = detail::svd_decompose(Aw, mr);
 
-    auto Uk = Value::matrix(m, k, U.type(), mr);
-    auto Sk = Value::matrix(k, k, S.type(), mr);
-    auto Vk = Value::matrix(n, k, V.type(), mr);
+    Value Uk = U.sliceCols(0u, k, mr);
+    Value Sk = S.sliceBlock(k, k, mr);
+    Value Vk = V.sliceCols(0u, k, mr);
 
-    if (U.isComplex()) {
-        const keel::c64 *ud = U.complexData();
-        keel::c64 *ukd = Uk.complexDataMut();
-        for (keel::usize j = 0; j < k; ++j) {
-            for (keel::usize i = 0; i < m; ++i) ukd[i + j * m] = ud[i + j * m];
-        }
-    } else {
-        const keel::f64 *ud = U.doubleData();
-        keel::f64 *ukd = Uk.doubleDataMut();
-        for (keel::usize j = 0; j < k; ++j) {
-            for (keel::usize i = 0; i < m; ++i) ukd[i + j * m] = ud[i + j * m];
-        }
-    }
-
-    if (S.isComplex()) {
-        const keel::c64 *sd = S.complexData();
-        keel::c64 *skd = Sk.complexDataMut();
-        keel::fill(skd, skd + k * k, keel::c64(0.0, 0.0));
-        for (keel::usize i = 0; i < k; ++i) skd[i + i * k] = sd[i + i * m];
-    } else {
-        const keel::f64 *sd = S.doubleData();
-        keel::f64 *skd = Sk.doubleDataMut();
-        keel::fill(skd, skd + k * k, 0.0);
-        for (keel::usize i = 0; i < k; ++i) skd[i + i * k] = sd[i + i * m];
-    }
-
-    if (V.isComplex()) {
-        const keel::c64 *vd = V.complexData();
-        keel::c64 *vkd = Vk.complexDataMut();
-        for (keel::usize j = 0; j < k; ++j) {
-            for (keel::usize i = 0; i < n; ++i) vkd[i + j * n] = vd[i + j * n];
-        }
-    } else {
-        const keel::f64 *vd = V.doubleData();
-        keel::f64 *vkd = Vk.doubleDataMut();
-        for (keel::usize j = 0; j < k; ++j) {
-            for (keel::usize i = 0; i < n; ++i) vkd[i + j * n] = vd[i + j * n];
-        }
-    }
-
-    return {detail::narrowDoubleToSingleIf(detail::narrow_if_real(Uk, mr), wantSingle, mr),
-            detail::narrowDoubleToSingleIf(detail::narrow_if_real(Sk, mr), wantSingle, mr),
-            detail::narrowDoubleToSingleIf(detail::narrow_if_real(Vk, mr), wantSingle, mr)};
+    outs[0] = detail::narrowDoubleToSingleIf(detail::narrow_if_real(Uk, mr), wantSingle, mr);
+    outs[1] = detail::narrowDoubleToSingleIf(detail::narrow_if_real(Sk, mr), wantSingle, mr);
+    if (outs.size() >= 3u)
+        outs[2] = detail::narrowDoubleToSingleIf(detail::narrow_if_real(Vk, mr), wantSingle, mr);
 }
 
 } // namespace numkit::linalg

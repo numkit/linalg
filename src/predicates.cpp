@@ -1,43 +1,24 @@
-// toolboxes/linalg/src/predicates.cpp
-//
-// MATLAB matrix-structure predicates and bandwidth queries.
-//
-//   issymmetric(A [, 'skew'])    bool â€” A == A.'  (transpose, no conj)
-//   ishermitian(A [, 'skew'])    bool â€” A == A'   (conjugate transpose)
-//   isbanded(A, lower, upper)    bool â€” outside-band entries are zero
-//   isdiag(A)                    bool â€” same as isbanded(A, 0, 0)
-//   istril(A)                    bool â€” same as isbanded(A, n-1, 0)
-//   istriu(A)                    bool â€” same as isbanded(A, 0, n-1)
-//   bandwidth(A)                 [lower, upper] (or just lower if 1-out)
-//   bandwidth(A, 'lower'|'upper')  scalar
-//
-// All entries comparisons are exact (== 0).
-// Migrated 2026-05-25 from toolboxes/builtin/src/language/arrays/predicates.cpp.
+// Matrix-structure predicates and bandwidth queries.
 
+#include <keel/arena.h>
+#include <keel/complex.h>
 #include <keel/core.h>
 #include <keel/format.h>
+#include <keel/linalg.h>
 #include <keel/memory.h>
 #include <keel/ref.h>
-#include <keel/complex.h>
-#include <numkit/linalg/predicates.hpp>
+#include <keel/string.h>
+#include <numkit/linalg.hpp>
 
-// Compute-only TU: Value substrate + Error, no engine. The is*/bandwidth
-// builtins (CallContext wrappers) live in predicates_reg.cpp.
-#include "linalg_detail.hpp"           // shared argcheck cores
-#include <numkit/value/value.hpp>
+#include "linalg_internal.hpp"
+#include <numkit/value/argcheck.hpp>
 #include <numkit/value/error.hpp>
-
+#include <numkit/value/value.hpp>
 
 namespace numkit::linalg {
 
 namespace {
 
-inline keel::usize lin(keel::usize i, keel::usize j, keel::usize R) { return i + j * R; }
-
-// 2-D guard for the bandwidth queries only: the reference REJECTS 3-D
-// bandwidth inputs (inputMustBe2D), while every is* predicate answers
-// logical 0 for N-D arrays instead (reference-probed 2026-09-18 â€” even
-// an all-zero 3-D array is not "triangular").
 inline void requireMatrix(const Value &A, const char *who)
 {
     if (A.dims().is3D() || A.dims().ndim() > 3)
@@ -47,185 +28,134 @@ inline void requireMatrix(const Value &A, const char *who)
 
 bool isbandedImpl(const Value &A, keel::i64 lower, keel::i64 upper)
 {
-    const keel::i64 R = keel::as<keel::i64>(A.dims().rows());
-    const keel::i64 C = keel::as<keel::i64>(A.dims().cols());
-    if (R == 0 || C == 0) return true;
-
-    const keel::usize Rs = keel::as<keel::usize>(R);
-    if (A.isComplex()) {
-        for (keel::i64 j = 0; j < C; ++j)
-            for (keel::i64 i = 0; i < R; ++i) {
-                if (j - i > upper || i - j > lower) {
-                    keel::c64 z = A.complexElem(keel::as<keel::usize>(i), keel::as<keel::usize>(j));
-                    if (z.real() != 0.0 || z.imag() != 0.0) return false;
-                }
-            }
-        return true;
-    }
-    for (keel::i64 j = 0; j < C; ++j)
-        for (keel::i64 i = 0; i < R; ++i) {
-            if (j - i > upper || i - j > lower) {
-                if (A.elemAsDouble(lin(keel::as<keel::usize>(i),
-                                      keel::as<keel::usize>(j), Rs)) != 0.0)
-                    return false;
-            }
-        }
-    return true;
+    keel::ArenaTemp scratch = keel::get_scratch(nullptr);
+    return A.isComplex()
+        ? keel::linalg::is_banded(A.viewMatComplex(scratch), lower, upper)
+        : keel::linalg::is_banded(A.viewMatDouble(scratch), lower, upper);
 }
 
 bool issymmetricImpl(const Value &A, bool skew)
 {
-    const keel::usize R = A.dims().rows();
-    const keel::usize C = A.dims().cols();
-    if (R != C) return false;
-    if (A.isComplex()) {
-        for (keel::usize j = 0; j < C; ++j)
-            for (keel::usize i = 0; i <= j; ++i) {
-                keel::c64 aij = A.complexElem(i, j);
-                keel::c64 aji = A.complexElem(j, i);
-                keel::c64 want = skew ? -aji : aji;
-                if (aij != want) return false;
-            }
-        return true;
-    }
-    for (keel::usize j = 0; j < C; ++j)
-        for (keel::usize i = 0; i <= j; ++i) {
-            keel::f64 aij = A.elemAsDouble(lin(i, j, R));
-            keel::f64 aji = A.elemAsDouble(lin(j, i, R));
-            keel::f64 want = skew ? -aji : aji;
-            if (aij != want) return false;
-        }
-    return true;
+    keel::ArenaTemp scratch = keel::get_scratch(nullptr);
+    return A.isComplex()
+        ? keel::linalg::is_symmetric_exact(A.viewMatComplex(scratch), skew)
+        : keel::linalg::is_symmetric_exact(A.viewMatDouble(scratch), skew);
 }
 
 bool ishermitianImpl(const Value &A, bool skew)
 {
-    const keel::usize R = A.dims().rows();
-    const keel::usize C = A.dims().cols();
-    if (R != C) return false;
-    if (A.isComplex()) {
-        for (keel::usize j = 0; j < C; ++j)
-            for (keel::usize i = 0; i <= j; ++i) {
-                keel::c64 aij = A.complexElem(i, j);
-                keel::c64 aji = A.complexElem(j, i);
-                keel::c64 conj_aji = keel::conj(aji);
-                keel::c64 want = skew ? -conj_aji : conj_aji;
-                if (aij != want) return false;
-            }
-        return true;
-    }
-    return issymmetricImpl(A, skew);
+    if (!A.isComplex()) return issymmetricImpl(A, skew);
+    keel::ArenaTemp scratch = keel::get_scratch(nullptr);
+    return keel::linalg::is_hermitian_exact(A.viewMatComplex(scratch), skew);
 }
 
 keel::Pair<keel::i64, keel::i64> bandwidthImpl(const Value &A)
 {
-    const keel::i64 R = keel::as<keel::i64>(A.dims().rows());
-    const keel::i64 C = keel::as<keel::i64>(A.dims().cols());
-    keel::i64 lower = 0, upper = 0;
-    if (R == 0 || C == 0) return {0, 0};
+    keel::ArenaTemp scratch = keel::get_scratch(nullptr);
+    return A.isComplex()
+        ? keel::linalg::matrix_bandwidth(A.viewMatComplex(scratch))
+        : keel::linalg::matrix_bandwidth(A.viewMatDouble(scratch));
+}
 
-    const keel::usize Rs = keel::as<keel::usize>(R);
-    if (A.isComplex()) {
-        for (keel::i64 j = 0; j < C; ++j)
-            for (keel::i64 i = 0; i < R; ++i) {
-                keel::c64 z = A.complexElem(keel::as<keel::usize>(i), keel::as<keel::usize>(j));
-                if (z.real() == 0.0 && z.imag() == 0.0) continue;
-                keel::i64 d = i - j;
-                if (d > 0) lower = keel::max(lower, d);
-                else        upper = keel::max(upper, -d);
-            }
-    } else {
-        for (keel::i64 j = 0; j < C; ++j)
-            for (keel::i64 i = 0; i < R; ++i) {
-                if (A.elemAsDouble(lin(keel::as<keel::usize>(i),
-                                       keel::as<keel::usize>(j), Rs)) == 0.0)
-                    continue;
-                keel::i64 d = i - j;
-                if (d > 0) lower = keel::max(lower, d);
-                else        upper = keel::max(upper, -d);
-            }
-    }
-    return {lower, upper};
+bool parseSkewOpt(const Value &v, const char *who)
+{
+    if (v.isUnset()) return false;
+    if (!v.isChar() && !v.isString())
+        throw Error(keel::format_small<128>("{}: option must be 'skew' or 'nonskew'", who),
+                    0, 0, who, "", keel::format_small<64>("numkit:{}:BadOpt", who));
+    const keel::String s = v.toString();
+    if (s == "skew") return true;
+    if (s == "nonskew") return false;
+    throw Error(keel::format_small<128>("{}: option must be 'skew' or 'nonskew'", who),
+                0, 0, who, "", keel::format_small<64>("numkit:{}:BadOpt", who));
 }
 
 } // anonymous namespace
 
-Value isbanded(const Value &A, keel::i64 lower, keel::i64 upper, keel::Allocator *mr)
+Value isbanded(const Value &a, const Value &lower, const Value &upper, keel::Allocator *mr)
 {
-    detail::requireFloatOrLogicalInput(A, "isbanded");
-    if (A.dims().ndim() > 2)
+    constexpr argcheck::ClassMask kMask = argcheck::kFloat | argcheck::classMaskOf(argcheck::ClsLog);
+    argcheck::require(a, "isbanded", "A", 1, kMask);
+    const keel::i64 lo = argcheck::expectedInteger(
+        argcheck::expectedReal(lower, 2, "lower", "isbanded"), 2, "lower", "isbanded");
+    const keel::i64 up = argcheck::expectedInteger(
+        argcheck::expectedReal(upper, 3, "upper", "isbanded"), 3, "upper", "isbanded");
+    if (a.dims().ndim() > 2)
         return Value::logicalScalar(false, mr);
-    if (lower < 0 || upper < 0)
+    if (lo < 0 || up < 0)
         throw Error("isbanded: bandwidths must be non-negative",
                     0, 0, "isbanded", "", "numkit:isbanded:NegBand");
-    return Value::logicalScalar(isbandedImpl(A, lower, upper), mr);
+    return Value::logicalScalar(isbandedImpl(a, lo, up), mr);
 }
 
-Value isdiag(const Value &A, keel::Allocator *mr)
+Value isdiag(const Value &a, keel::Allocator *mr)
 {
-    detail::requireFloatOrLogicalInput(A, "isdiag");
-    if (A.dims().ndim() > 2)
+    constexpr argcheck::ClassMask kMask = argcheck::kFloat | argcheck::classMaskOf(argcheck::ClsLog);
+    argcheck::require(a, "isdiag", "A", 1, kMask);
+    if (a.dims().ndim() > 2)
         return Value::logicalScalar(false, mr);
-    return Value::logicalScalar(isbandedImpl(A, 0, 0), mr);
+    return Value::logicalScalar(isbandedImpl(a, 0, 0), mr);
 }
 
-Value istril(const Value &A, keel::Allocator *mr)
+Value istril(const Value &a, keel::Allocator *mr)
 {
-    detail::requireFloatOrLogicalInput(A, "istril");
-    if (A.dims().ndim() > 2)
+    constexpr argcheck::ClassMask kMask = argcheck::kFloat | argcheck::classMaskOf(argcheck::ClsLog);
+    argcheck::require(a, "istril", "A", 1, kMask);
+    if (a.dims().ndim() > 2)
         return Value::logicalScalar(false, mr);
-    const keel::i64 R = keel::as<keel::i64>(A.dims().rows());
-    return Value::logicalScalar(isbandedImpl(A, R, 0), mr);
+    const keel::i64 R = keel::as<keel::i64>(a.dims().rows());
+    return Value::logicalScalar(isbandedImpl(a, R, 0), mr);
 }
 
-Value istriu(const Value &A, keel::Allocator *mr)
+Value istriu(const Value &a, keel::Allocator *mr)
 {
-    detail::requireFloatOrLogicalInput(A, "istriu");
-    if (A.dims().ndim() > 2)
+    constexpr argcheck::ClassMask kMask = argcheck::kFloat | argcheck::classMaskOf(argcheck::ClsLog);
+    argcheck::require(a, "istriu", "A", 1, kMask);
+    if (a.dims().ndim() > 2)
         return Value::logicalScalar(false, mr);
-    const keel::i64 C = keel::as<keel::i64>(A.dims().cols());
-    return Value::logicalScalar(isbandedImpl(A, 0, C), mr);
+    const keel::i64 C = keel::as<keel::i64>(a.dims().cols());
+    return Value::logicalScalar(isbandedImpl(a, 0, C), mr);
 }
 
-Value issymmetric(const Value &A, bool skew, keel::Allocator *mr)
+Value issymmetric(const Value &a, const Value &skew_opt, keel::Allocator *mr)
 {
-    detail::requireFloatOrLogicalInput(A, "issymmetric");
-    if (A.dims().ndim() > 2)
+    constexpr argcheck::ClassMask kMask = argcheck::kFloat | argcheck::classMaskOf(argcheck::ClsLog);
+    argcheck::require(a, "issymmetric", "A", 1, kMask);
+    if (a.dims().ndim() > 2)
         return Value::logicalScalar(false, mr);
-    return Value::logicalScalar(issymmetricImpl(A, skew), mr);
+    const bool skew = parseSkewOpt(skew_opt, "issymmetric");
+    return Value::logicalScalar(issymmetricImpl(a, skew), mr);
 }
 
-Value ishermitian(const Value &A, bool skew, keel::Allocator *mr)
+Value ishermitian(const Value &a, const Value &skew_opt, keel::Allocator *mr)
 {
-    detail::requireFloatOrLogicalInput(A, "ishermitian");
-    if (A.dims().ndim() > 2)
+    constexpr argcheck::ClassMask kMask = argcheck::kFloat | argcheck::classMaskOf(argcheck::ClsLog);
+    argcheck::require(a, "ishermitian", "A", 1, kMask);
+    if (a.dims().ndim() > 2)
         return Value::logicalScalar(false, mr);
-    return Value::logicalScalar(ishermitianImpl(A, skew), mr);
+    const bool skew = parseSkewOpt(skew_opt, "ishermitian");
+    return Value::logicalScalar(ishermitianImpl(a, skew), mr);
 }
 
-keel::Pair<Value, Value>
-bandwidth(const Value &A, keel::Allocator *mr)
+void bandwidth(const Value &a, const Value &type_opt, keel::MutArrayRef<Value> outs, keel::Allocator *mr)
 {
-    detail::requireFloatOrLogicalInput(A, "bandwidth");
-    requireMatrix(A, "bandwidth");
-    auto [lo, up] = bandwidthImpl(A);
-    return {Value::scalar(keel::as<keel::f64>(lo), mr),
-            Value::scalar(keel::as<keel::f64>(up), mr)};
+    constexpr argcheck::ClassMask kMask = argcheck::kFloat | argcheck::classMaskOf(argcheck::ClsLog);
+    argcheck::require(a, "bandwidth", "A", 1, kMask);
+    requireMatrix(a, "bandwidth");
+    auto [lo, up] = bandwidthImpl(a);
+    if (!type_opt.isUnset()) {
+        if (!type_opt.isChar() && !type_opt.isString())
+            throw Error("bandwidth: option must be 'lower' or 'upper'",
+                        0, 0, "bandwidth", "", "numkit:bandwidth:BadOpt");
+        const keel::String which = type_opt.toString();
+        if (outs.empty()) return;
+        if (which == "lower") { outs[0] = Value::scalar(keel::as<keel::f64>(lo), mr); return; }
+        if (which == "upper") { outs[0] = Value::scalar(keel::as<keel::f64>(up), mr); return; }
+        throw Error("bandwidth: option must be 'lower' or 'upper'",
+                    0, 0, "bandwidth", "", "numkit:bandwidth:BadOpt");
+    }
+    if (!outs.empty()) outs[0] = Value::scalar(keel::as<keel::f64>(lo), mr);
+    if (outs.size() >= 2u) outs[1] = Value::scalar(keel::as<keel::f64>(up), mr);
 }
-
-Value bandwidthOpt(const Value &A, keel::StringRef which, keel::Allocator *mr)
-{
-    detail::requireFloatOrLogicalInput(A, "bandwidth");
-    requireMatrix(A, "bandwidth");
-    auto [lo, up] = bandwidthImpl(A);
-    if (which == "lower") return Value::scalar(keel::as<keel::f64>(lo), mr);
-    if (which == "upper") return Value::scalar(keel::as<keel::f64>(up), mr);
-    throw Error("bandwidth: option must be 'lower' or 'upper'",
-                0, 0, "bandwidth", "", "numkit:bandwidth:BadOpt");
-}
-
-// â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•
-// Engine adapters
-// â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•
 
 } // namespace numkit::linalg

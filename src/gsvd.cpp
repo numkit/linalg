@@ -1,31 +1,29 @@
-// toolboxes/linalg/src/gsvd.cpp
-//
-// gsvd — Generalized Singular Value Decomposition via keel::gsvd_*.
+// gsvd -- Generalized Singular Value Decomposition via keel::linalg::gsvd_*.
 
-#include <keel/core.h>
-#include <keel/tuple.h>
-#include <keel/memory.h>
 #include <keel/arena.h>
 #include <keel/array.h>
 #include <keel/complex.h>
+#include <keel/core.h>
 #include <keel/linalg.h>
-#include <numkit/linalg/gsvd.hpp>
-#include "linalg_detail.hpp"
+#include <keel/memory.h>
+#include <keel/tuple.h>
+#include <numkit/linalg.hpp>
 
-#include <numkit/value/value.hpp>
+#include "linalg_internal.hpp"
+#include <numkit/value/argcheck.hpp>
 #include <numkit/value/error.hpp>
-
+#include <numkit/value/value.hpp>
 
 namespace numkit::linalg {
 
+namespace {
+
 Value gsvd_values(const Value &A, const Value &B, keel::Allocator *mr)
 {
-    Value Ac = (A.type() == ValueType::LOGICAL)
-                   ? detail::coerceToDoubleMatrix(A, mr) : A;
-    Value Bc = (B.type() == ValueType::LOGICAL)
-                   ? detail::coerceToDoubleMatrix(B, mr) : B;
-    detail::requireDoubleInput(Ac, "gsvd", "A", 1);
-    detail::requireDoubleInput(Bc, "gsvd", "B", 2);
+    Value Ac = (A.type() == ValueType::LOGICAL) ? detail::coerceToDoubleMatrix(A, mr) : A;
+    Value Bc = (B.type() == ValueType::LOGICAL) ? detail::coerceToDoubleMatrix(B, mr) : B;
+    argcheck::requireFloat(Ac, "gsvd", "A", 1);
+    argcheck::requireFloat(Bc, "gsvd", "B", 2);
     if (Ac.dims().ndim() != 2 || Bc.dims().ndim() != 2)
         throw Error("gsvd: A and B must be 2D matrices", 0, 0, "gsvd", "", "numkit:gsvd:notMatrix");
     const keel::usize m = keel::as<keel::usize>(Ac.dims().dim(0));
@@ -62,15 +60,12 @@ Value gsvd_values(const Value &A, const Value &B, keel::Allocator *mr)
     return detail::narrowDoubleToSingleIf(sigmas, wantSingle, mr);
 }
 
-keel::Tuple<Value, Value, Value, Value, Value> gsvd(const Value &A, const Value &B,
-                                                   keel::Allocator *mr)
+void gsvd_full_impl(const Value &A, const Value &B, keel::MutArrayRef<Value> outs, keel::Allocator *mr)
 {
-    Value Ac = (A.type() == ValueType::LOGICAL)
-                   ? detail::coerceToDoubleMatrix(A, mr) : A;
-    Value Bc = (B.type() == ValueType::LOGICAL)
-                   ? detail::coerceToDoubleMatrix(B, mr) : B;
-    detail::requireDoubleInput(Ac, "gsvd", "A", 1);
-    detail::requireDoubleInput(Bc, "gsvd", "B", 2);
+    Value Ac = (A.type() == ValueType::LOGICAL) ? detail::coerceToDoubleMatrix(A, mr) : A;
+    Value Bc = (B.type() == ValueType::LOGICAL) ? detail::coerceToDoubleMatrix(B, mr) : B;
+    argcheck::requireFloat(Ac, "gsvd", "A", 1);
+    argcheck::requireFloat(Bc, "gsvd", "B", 2);
     if (Ac.dims().ndim() != 2 || Bc.dims().ndim() != 2)
         throw Error("gsvd: A and B must be 2D matrices", 0, 0, "gsvd", "", "numkit:gsvd:notMatrix");
     const keel::usize m = keel::as<keel::usize>(Ac.dims().dim(0));
@@ -81,12 +76,20 @@ keel::Tuple<Value, Value, Value, Value, Value> gsvd(const Value &A, const Value 
 
     const bool wantSingle = Ac.type() == ValueType::SINGLE || Bc.type() == ValueType::SINGLE;
     const ValueType rtype = wantSingle ? ValueType::SINGLE : ValueType::DOUBLE;
+    auto emit = [&](Value U, Value V, Value X, Value C, Value S) {
+        if (!outs.empty()) outs[0] = keel::move(U);
+        if (outs.size() >= 2u) outs[1] = keel::move(V);
+        if (outs.size() >= 3u) outs[2] = keel::move(X);
+        if (outs.size() >= 4u) outs[3] = keel::move(C);
+        if (outs.size() >= 5u) outs[4] = keel::move(S);
+    };
     if (m == 0 || n == 0 || p == 0) {
-        return {Value::matrix(m, m, rtype, mr),
-                Value::matrix(p, p, rtype, mr),
-                Value::matrix(n, n, rtype, mr),
-                Value::matrix(m, n, rtype, mr),
-                Value::matrix(p, n, rtype, mr)};
+        emit(Value::matrix(m, m, rtype, mr),
+             Value::matrix(p, p, rtype, mr),
+             Value::matrix(n, n, rtype, mr),
+             Value::matrix(m, n, rtype, mr),
+             Value::matrix(p, n, rtype, mr));
+        return;
     }
 
     Ac = detail::widenSingleToDouble(Ac, mr);
@@ -109,11 +112,12 @@ keel::Tuple<Value, Value, Value, Value, Value> gsvd(const Value &A, const Value 
             keel::MutMatRef<keel::f64>({C.doubleDataMut(), m * n}, m, n),
             keel::MutMatRef<keel::f64>({S_out.doubleDataMut(), p * n}, p, n),
             mr);
-        return {detail::narrowDoubleToSingleIf(detail::narrow_if_real(U, mr), wantSingle, mr),
-                detail::narrowDoubleToSingleIf(detail::narrow_if_real(V, mr), wantSingle, mr),
-                detail::narrowDoubleToSingleIf(detail::narrow_if_real(X, mr), wantSingle, mr),
-                detail::narrowDoubleToSingleIf(C, wantSingle, mr),
-                detail::narrowDoubleToSingleIf(S_out, wantSingle, mr)};
+        emit(detail::narrowDoubleToSingleIf(detail::narrow_if_real(U, mr), wantSingle, mr),
+             detail::narrowDoubleToSingleIf(detail::narrow_if_real(V, mr), wantSingle, mr),
+             detail::narrowDoubleToSingleIf(detail::narrow_if_real(X, mr), wantSingle, mr),
+             detail::narrowDoubleToSingleIf(C, wantSingle, mr),
+             detail::narrowDoubleToSingleIf(S_out, wantSingle, mr));
+        return;
     }
 
     auto U = Value::matrix(m, m, ValueType::DOUBLE, mr);
@@ -128,11 +132,24 @@ keel::Tuple<Value, Value, Value, Value, Value> gsvd(const Value &A, const Value 
         keel::MutMatRef<keel::f64>({C.doubleDataMut(), m * n}, m, n),
         keel::MutMatRef<keel::f64>({S_out.doubleDataMut(), p * n}, p, n),
         mr);
-    return {detail::narrowDoubleToSingleIf(U, wantSingle, mr),
-            detail::narrowDoubleToSingleIf(V, wantSingle, mr),
-            detail::narrowDoubleToSingleIf(X, wantSingle, mr),
-            detail::narrowDoubleToSingleIf(C, wantSingle, mr),
-            detail::narrowDoubleToSingleIf(S_out, wantSingle, mr)};
+    emit(detail::narrowDoubleToSingleIf(U, wantSingle, mr),
+         detail::narrowDoubleToSingleIf(V, wantSingle, mr),
+         detail::narrowDoubleToSingleIf(X, wantSingle, mr),
+         detail::narrowDoubleToSingleIf(C, wantSingle, mr),
+         detail::narrowDoubleToSingleIf(S_out, wantSingle, mr));
+}
+
+} // anonymous namespace
+
+void gsvd(const Value &a, const Value &b, const Value &opt,
+          keel::MutArrayRef<Value> outs, keel::Allocator *mr)
+{
+    (void)opt;
+    if (outs.size() <= 1u) {
+        if (!outs.empty()) outs[0] = gsvd_values(a, b, mr);
+        return;
+    }
+    gsvd_full_impl(a, b, outs, mr);
 }
 
 } // namespace numkit::linalg

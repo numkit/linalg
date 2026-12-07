@@ -1,75 +1,32 @@
-// toolboxes/linalg/src/eig.cpp
-//
-// Eigenvalue / Hessenberg / Schur / Sylvester / polyeig / ordeig —
-// Value adapters over keel::linalg kernels.
+// Characteristic polynomial and eigenvalue solvers:
+// polyOfMatrix, eig (standard & generalized, left/right eigenvectors).
 
-#include <keel/core.h>
 #include <keel/algo.h>
-#include <keel/memory.h>
-#include <keel/ref.h>
 #include <keel/arena.h>
 #include <keel/array.h>
 #include <keel/complex.h>
+#include <keel/core.h>
+#include <keel/format.h>
 #include <keel/linalg.h>
 #include <keel/math.h>
+#include <keel/memory.h>
+#include <keel/ref.h>
+#include <keel/string.h>
+#include <keel/tuple.h>
 #include <keel/vmath.h>
 #include <stem/poly.h>
-#include <numkit/linalg/eig.hpp>
-#include "linalg_detail.hpp"
+#include <numkit/linalg.hpp>
 
-#include <numkit/linalg/decompositions.hpp>
-#include <numkit/linalg/properties.hpp>
-#include <numkit/linalg/qz.hpp>
-
-// Compute-only TU: Value substrate + Error, no engine. The eig / hess /
-// schur / sylvester / polyeig / ordeig builtins (CallContext wrappers)
-// live in eig_reg.cpp.
-#include <numkit/value/value.hpp>
+#include "linalg_internal.hpp"
+#include <numkit/value/argcheck.hpp>
 #include <numkit/value/error.hpp>
-
-#include <keel/tuple.h>
+#include <numkit/value/value.hpp>
 
 namespace numkit::linalg {
 
-// ────────────────────────────────────────────────────────────────────────
-// Characteristic polynomial + general eig
-// ────────────────────────────────────────────────────────────────────────
+namespace {
 
-Value poly_of_matrix(const Value &A, keel::Allocator *mr)
-{
-    detail::requireDoubleInput(A, "poly");
-    if (A.dims().ndim() != 2)
-        throw Error("poly: input must be a 2D matrix",
-                    0, 0, "poly", "", "numkit:poly:notMatrix");
-    const keel::usize m = keel::as<keel::usize>(A.dims().dim(0));
-    const keel::usize n = keel::as<keel::usize>(A.dims().dim(1));
-    if (m != n)
-        throw Error("poly: matrix must be square (use poly(roots) for vector input)",
-                    0, 0, "poly", "", "numkit:poly:notSquare");
-    const bool wantSingle = (A.type() == ValueType::SINGLE);
-    if (n == 0) {
-        auto out = Value::matrix(1, 1, ValueType::DOUBLE, mr);
-        out.doubleDataMut()[0] = 1.0;
-        return detail::narrowDoubleToSingleIf(out, wantSingle, mr);
-    }
-
-    Value evals = eig_general_values(A, mr);
-    keel::ArenaTemp scratch = keel::get_scratch(mr);
-    const keel::ArrayRef<keel::c64> evView = evals.viewComplex(scratch);
-
-    if (!A.isComplex()) {
-        auto out = Value::matrixUninit(1, n + 1, ValueType::DOUBLE, mr);
-        (void)stem::poly::from_roots_into(evView, {out.doubleDataMut(), n + 1}, scratch.allocator());
-        return detail::narrowDoubleToSingleIf(out, wantSingle, mr);
-    }
-
-    auto out = Value::matrixUninit(1, n + 1, ValueType::COMPLEX, mr);
-    (void)stem::poly::from_roots_into(evView, {out.complexDataMut(), n + 1});
-    if (wantSingle) out.setSingleComplex(true);
-    return detail::narrow_if_real(out, mr);
-}
-
-static bool isHermitianComplexApprox(const Value &A, keel::f64 tol = 1e-10)
+bool isHermitianComplexApprox(const Value &A, keel::f64 tol = 1e-10)
 {
     if (A.dims().ndim() != 2 || !A.isComplex()) return false;
     const keel::usize m = keel::as<keel::usize>(A.dims().dim(0));
@@ -78,9 +35,58 @@ static bool isHermitianComplexApprox(const Value &A, keel::f64 tol = 1e-10)
     return keel::linalg::is_hermitian_approx({{A.complexData(), n * n}, n, n}, tol);
 }
 
+Value eigValuesAuto(const Value &M, keel::Allocator *mr)
+{
+    if (M.isComplex())
+        return detail::eig_general_values(M, mr);
+    return detail::isSymmetricApprox(M, 1e-10) ? detail::eig_values(M, mr)
+                                               : detail::eig_general_values(M, mr);
+}
+
+keel::Tuple<Value, Value> eigVDAuto(const Value &M, keel::Allocator *mr)
+{
+    if (M.isComplex())
+        return detail::eig_general_VD(M, mr);
+    return detail::isSymmetricApprox(M, 1e-10) ? detail::eig_symmetric(M, mr)
+                                               : detail::eig_general_VD(M, mr);
+}
+
+Value leftEigenvectors(const Value &M, const Value &D, keel::Allocator *mr)
+{
+    const keel::usize n = keel::as<keel::usize>(M.dims().dim(0));
+    if (n == 0u)
+        return Value::matrix(0u, 0u, M.type() == ValueType::SINGLE ? ValueType::SINGLE : ValueType::DOUBLE, mr);
+
+    keel::ArenaTemp scratch = keel::get_scratch(mr);
+    Value Mt = Value::matrixUninit(n, n, ValueType::DOUBLE, scratch.allocator());
+    if (!keel::linalg::transpose(
+             M.viewMatDouble(scratch),
+             keel::MutMatRef<keel::f64>({Mt.doubleDataMut(), n * n}, n, n)).is_ok()) {
+        throw Error("eig: failed to transpose matrix",
+                    0, 0, "eig", "", "numkit:eig:transposeFailed");
+    }
+
+    auto [VL, DL] = eigVDAuto(Mt, mr);
+    const keel::ArrayRef<keel::f64> dRight = D.diagCol(scratch.allocator()).viewDouble(scratch);
+    const keel::ArrayRef<keel::f64> dLeft = DL.diagCol(scratch.allocator()).viewDouble(scratch);
+
+    Value W = Value::matrix(n, n, ValueType::DOUBLE, mr);
+    keel::linalg::match_and_normalize_left_eigvecs(
+        VL.viewMatDouble(scratch),
+        dRight,
+        dLeft,
+        keel::MutMatRef<keel::f64>({W.doubleDataMut(), n * n}, n, n),
+        scratch.allocator());
+    return detail::narrowDoubleToSingleIf(W, M.type() == ValueType::SINGLE, mr);
+}
+
+} // anonymous namespace
+
+namespace detail {
+
 Value eig_general_values(const Value &A, keel::Allocator *mr)
 {
-    detail::requireDoubleInput(A, "eig");
+    argcheck::requireFloat(A, "eig", "A", 1);
     if (A.dims().ndim() != 2)
         throw Error("eig: input must be a 2D matrix",
                     0, 0, "eig", "", "numkit:eig:notMatrix");
@@ -93,17 +99,17 @@ Value eig_general_values(const Value &A, keel::Allocator *mr)
     const bool wantSingle = (A.type() == ValueType::SINGLE);
     Value Aw = detail::widenSingleToDouble(A, mr);
 
-    auto [U, T] = schur_general(Aw, mr);
+    auto [U, T] = detail::schur_general(Aw, mr);
 
+    keel::ArenaTemp scratch = keel::get_scratch(mr);
     if (isHermitianComplexApprox(Aw)) {
-        auto out = Value::matrix(n, 1, ValueType::DOUBLE, mr);
+        Value diagT = T.diagCol(scratch.allocator());
+        auto out = Value::matrixUninit(n, 1, ValueType::DOUBLE, mr);
         keel::f64 *od = out.doubleDataMut();
-        if (T.isComplex()) {
-            const keel::c64 *td = T.complexData();
-            for (keel::usize i = 0; i < n; ++i) od[i] = td[i + i * n].real();
+        if (diagT.isComplex()) {
+            keel::vmath::real(diagT.viewComplex(scratch).data(), od, n);
         } else {
-            const keel::f64 *td = T.doubleData();
-            for (keel::usize i = 0; i < n; ++i) od[i] = td[i + i * n];
+            diagT.copyAsDouble({od, n});
         }
         keel::sort(od, od + n);
         return detail::narrowDoubleToSingleIf(out, wantSingle, mr);
@@ -113,8 +119,7 @@ Value eig_general_values(const Value &A, keel::Allocator *mr)
     keel::c64 *o = out.complexDataMut();
 
     if (T.isComplex()) {
-        const keel::c64 *td = T.complexData();
-        for (keel::usize i = 0; i < n; ++i) o[i] = td[i + i * n];
+        T.diagCol(scratch.allocator()).copyAsComplex({o, n});
     } else {
         (void)keel::linalg::schur_quasi_tri_eigvals(
             {{T.doubleData(), n * n}, n, n}, {o, n}, 0.0);
@@ -125,7 +130,7 @@ Value eig_general_values(const Value &A, keel::Allocator *mr)
 keel::Tuple<Value, Value>
 eig_general_VD(const Value &A, keel::Allocator *mr)
 {
-    detail::requireDoubleInput(A, "eig");
+    argcheck::requireFloat(A, "eig", "A", 1);
     if (A.dims().ndim() != 2)
         throw Error("eig: input must be a 2D matrix",
                     0, 0, "eig", "", "numkit:eig:notMatrix");
@@ -157,32 +162,21 @@ eig_general_VD(const Value &A, keel::Allocator *mr)
     }
 
     if (isHermitianComplexApprox(Aw)) {
-        keel::Array<keel::usize> order(n, scratch.allocator());
-        for (keel::usize i = 0; i < n; ++i) order[i] = i;
-        keel::sort(order.begin(), order.end(), [&](keel::usize a, keel::usize b) {
-            return Tc[a + a * n].real() < Tc[b + b * n].real();
-        });
         auto Vout = Value::complexMatrix(n, n, mr);
         auto Dout = Value::matrix(n, n, ValueType::DOUBLE, mr);
-        keel::c64 *Vd = Vout.complexDataMut();
-        keel::f64 *Dd = Dout.doubleDataMut();
-        keel::fill(Dd, Dd + n * n, 0.0);
-        for (keel::usize k = 0; k < n; ++k) {
-            const keel::usize src = order[k];
-            Dd[k + k * n] = Tc[src + src * n].real();
-            for (keel::usize i = 0; i < n; ++i)
-                Vd[i + k * n] = Uc[i + src * n];
-        }
+        keel::linalg::sort_hermitian_schur_eigenpairs(
+            keel::MatRef<keel::c64>(Uc.as_ref(), n, n),
+            keel::MatRef<keel::c64>(Tc.as_ref(), n, n),
+            keel::MutMatRef<keel::c64>({Vout.complexDataMut(), n * n}, n, n),
+            keel::MutMatRef<keel::f64>({Dout.doubleDataMut(), n * n}, n, n),
+            scratch.allocator());
         return keel::make_tuple(
             detail::narrowDoubleToSingleIf(detail::narrow_if_real(Vout, mr), wantSingle, mr),
             detail::narrowDoubleToSingleIf(Dout, wantSingle, mr));
     }
 
     auto Vout = Value::complexMatrix(n, n, mr);
-    auto Dout = Value::complexMatrix(n, n, mr);
     keel::c64 *Vd = Vout.complexDataMut();
-    keel::c64 *Dd = Dout.complexDataMut();
-    keel::fill(Dd, Dd + n * n, keel::c64(0.0, 0.0));
 
     keel::Array<keel::c64> evals(n, scratch.allocator());
     (void)keel::linalg::schur_eigenvectors_complex(
@@ -192,7 +186,8 @@ eig_general_VD(const Value &A, keel::Allocator *mr)
         keel::MutMatRef<keel::c64>{},
         keel::MutMatRef<keel::c64>({Vd, n * n}, n, n),
         mr);
-    for (keel::usize k = 0; k < n; ++k) Dd[k + k * n] = evals[k];
+    Value Dout = Value::fromDiag(evals.as_ref(), n, n, ValueType::COMPLEX, mr);
+    keel::c64 *Dd = Dout.complexDataMut();
 
     if (!Aw.isComplex()) {
         const keel::f64 aMax = keel::vmath::abs_max(Aw.doubleData(), n * n);
@@ -229,7 +224,7 @@ bool isSymmetricApprox(const Value &A, keel::f64 tol)
 keel::Tuple<Value, Value>
 eig_symmetric(const Value &A, keel::Allocator *mr)
 {
-    detail::requireDoubleInput(A, "eig");
+    argcheck::requireFloat(A, "eig", "A", 1);
     if (A.dims().ndim() != 2)
         throw Error("eig: input must be a 2D matrix",
                     0, 0, "eig", "", "numkit:eig:notMatrix");
@@ -239,8 +234,7 @@ eig_symmetric(const Value &A, keel::Allocator *mr)
         throw Error("eig: matrix must be square",
                     0, 0, "eig", "", "numkit:eig:notSquare");
     if (!isSymmetricApprox(A, 1e-10))
-        throw Error("eig: only symmetric matrices supported in this revision "
-                    "(general eig via Hessenberg + Francis QR is deferred to Phase 2b)",
+        throw Error("eig: internal symmetric path called with non-symmetric input",
                     0, 0, "eig", "", "numkit:eig:notSymmetric");
     if (n == 0) {
         return keel::make_tuple(
@@ -255,16 +249,13 @@ eig_symmetric(const Value &A, keel::Allocator *mr)
     keel::Array<keel::f64> evals(n, scratch.allocator());
 
     auto Vout = Value::matrix(n, n, ValueType::DOUBLE, mr);
-    auto Dout = Value::matrix(n, n, ValueType::DOUBLE, mr);
     (void)keel::linalg::eig_sym(
         keel::MatRef<keel::f64>({Aw.doubleData(), n * n}, n, n),
         keel::MutMatRef<keel::f64>({Vout.doubleDataMut(), n * n}, n, n),
         keel::MutArrayRef<keel::f64>(evals.data(), n),
         mr);
 
-    keel::f64 *D = Dout.doubleDataMut();
-    keel::fill(D, D + n * n, 0.0);
-    for (keel::usize k = 0; k < n; ++k) D[k + k * n] = evals[k];
+    auto Dout = Value::fromDiag(evals.as_ref(), n, n, ValueType::DOUBLE, mr);
 
     return keel::make_tuple(
         detail::narrowDoubleToSingleIf(Vout, wantSingle, mr),
@@ -276,23 +267,15 @@ Value eig_values(const Value &A, keel::Allocator *mr)
     const bool wantSingle = (A.type() == ValueType::SINGLE);
     Value Aw = detail::widenSingleToDouble(A, mr);
     auto [V, D] = eig_symmetric(Aw, mr);
-    const keel::usize n = keel::as<keel::usize>(D.dims().dim(0));
-    auto out = Value::matrix(n, 1, ValueType::DOUBLE, mr);
-    const keel::f64 *Ddata = D.doubleData();
-    keel::f64 *o = out.doubleDataMut();
-    for (keel::usize i = 0; i < n; ++i) o[i] = Ddata[i + i * n];
-    return detail::narrowDoubleToSingleIf(out, wantSingle, mr);
+    (void)V;
+    return detail::narrowDoubleToSingleIf(D.diagCol(mr), wantSingle, mr);
 }
-
-// ────────────────────────────────────────────────────────────────────────
-// Generalized eig (symmetric Cholesky fast path + QZ general path)
-// ────────────────────────────────────────────────────────────────────────
 
 keel::Tuple<Value, Value>
 eig_generalized_VD(const Value &A, const Value &B, keel::Allocator *mr)
 {
-    detail::requireDoubleInput(A, "eig");
-    detail::requireDoubleInput(B, "eig", "B");
+    argcheck::requireFloat(A, "eig", "A", 1);
+    argcheck::requireFloat(B, "eig", "B", 2);
     if (A.dims().ndim() != 2 || B.dims().ndim() != 2)
         throw Error("eig: inputs must be 2D matrices", 0, 0, "eig", "", "numkit:eig:notMatrix");
     const keel::usize n = keel::as<keel::usize>(A.dims().dim(0));
@@ -322,10 +305,7 @@ eig_generalized_VD(const Value &A, const Value &B, keel::Allocator *mr)
                 keel::MutMatRef<keel::f64>({V.doubleDataMut(), n * n}, n, n),
                 keel::MutArrayRef<keel::f64>(evals.data(), n),
                 mr).is_ok()) {
-            auto D = Value::matrix(n, n, ValueType::DOUBLE, mr);
-            keel::f64 *dd = D.doubleDataMut();
-            keel::fill(dd, dd + n * n, 0.0);
-            for (keel::usize k = 0; k < n; ++k) dd[k + k * n] = evals[k];
+            auto D = Value::fromDiag(evals.as_ref(), n, n, ValueType::DOUBLE, mr);
             return keel::make_tuple(
                 detail::narrowDoubleToSingleIf(V, wantSingle, mr),
                 detail::narrowDoubleToSingleIf(D, wantSingle, mr));
@@ -351,10 +331,7 @@ eig_generalized_VD(const Value &A, const Value &B, keel::Allocator *mr)
     }
 
     auto Vout = Value::complexMatrix(n, n, mr);
-    auto Dout = Value::complexMatrix(n, n, mr);
     keel::c64 *Vd = Vout.complexDataMut();
-    keel::c64 *Dd = Dout.complexDataMut();
-    keel::fill(Dd, Dd + n * n, keel::c64(0.0, 0.0));
 
     keel::Array<keel::c64> evals(n, scratch.allocator());
     (void)keel::linalg::qz_complex_eigenvectors(
@@ -364,7 +341,8 @@ eig_generalized_VD(const Value &A, const Value &B, keel::Allocator *mr)
         keel::MutMatRef<keel::c64>({Vd, n * n}, n, n),
         keel::MutArrayRef<keel::c64>(evals.data(), n),
         mr);
-    for (keel::usize k = 0; k < n; ++k) Dd[k + k * n] = evals[k];
+    Value Dout = Value::fromDiag(evals.as_ref(), n, n, ValueType::COMPLEX, mr);
+    keel::c64 *Dd = Dout.complexDataMut();
 
     if (!Aw.isComplex() && !Bw.isComplex()) {
         const keel::f64 aMax = keel::vmath::abs_max(AAc.data(), n * n);
@@ -392,19 +370,7 @@ Value eig_generalized_values(const Value &A, const Value &B, keel::Allocator *mr
 {
     auto [V, D] = eig_generalized_VD(A, B, mr);
     (void)V;
-    const keel::usize n = keel::as<keel::usize>(D.dims().dim(0));
-    if (D.isComplex()) {
-        auto out = Value::complexMatrix(n, 1, mr);
-        const keel::c64 *dd = D.complexData();
-        keel::c64 *od = out.complexDataMut();
-        for (keel::usize i = 0; i < n; ++i) od[i] = dd[i + i * n];
-        return out;
-    }
-    const bool wantSingle = (D.type() == ValueType::SINGLE);
-    auto out = Value::matrix(n, 1, ValueType::DOUBLE, mr);
-    for (keel::usize i = 0; i < n; ++i)
-        out.doubleDataMut()[i] = D.elemAsDouble(i + i * n);
-    return detail::narrowDoubleToSingleIf(out, wantSingle, mr);
+    return D.diagCol(mr);
 }
 
 bool try_eigs_generalized_smallestabs(const Value &A, const Value &B, keel::usize k,
@@ -440,15 +406,124 @@ bool try_eigs_generalized_smallestabs(const Value &A, const Value &B, keel::usiz
         return false;
     }
 
-    auto D = Value::matrix(k, k, ValueType::DOUBLE, mr);
-    keel::f64 *dd = D.doubleDataMut();
-    keel::fill(dd, dd + k * k, 0.0);
-    for (keel::usize col = 0; col < k; ++col) dd[col + col * k] = evals[col];
+    auto D = Value::fromDiag(evals.as_ref(), k, k, ValueType::DOUBLE, mr);
 
     Vout = detail::narrowDoubleToSingleIf(V, wantSingle, mr);
     Dout = detail::narrowDoubleToSingleIf(D, wantSingle, mr);
     return true;
 }
 
+} // namespace detail
+
+Value polyOfMatrix(const Value &a, keel::Allocator *mr)
+{
+    argcheck::requireFloat(a, "poly", "A", 1);
+    if (a.dims().ndim() != 2)
+        throw Error("poly: input must be a 2D matrix",
+                    0, 0, "poly", "", "numkit:poly:notMatrix");
+    const keel::usize m = keel::as<keel::usize>(a.dims().dim(0));
+    const keel::usize n = keel::as<keel::usize>(a.dims().dim(1));
+    if (m != n)
+        throw Error("poly: matrix must be square (use poly(roots) for vector input)",
+                    0, 0, "poly", "", "numkit:poly:notSquare");
+    const bool wantSingle = (a.type() == ValueType::SINGLE);
+    if (n == 0) {
+        auto out = Value::matrix(1, 1, ValueType::DOUBLE, mr);
+        out.doubleDataMut()[0] = 1.0;
+        return detail::narrowDoubleToSingleIf(out, wantSingle, mr);
+    }
+
+    Value evals = detail::eig_general_values(a, mr);
+    keel::ArenaTemp scratch = keel::get_scratch(mr);
+    const keel::ArrayRef<keel::c64> evView = evals.viewComplex(scratch);
+
+    if (!a.isComplex()) {
+        auto out = Value::matrixUninit(1, n + 1, ValueType::DOUBLE, mr);
+        (void)stem::poly::from_roots_into(evView, {out.doubleDataMut(), n + 1}, scratch.allocator());
+        return detail::narrowDoubleToSingleIf(out, wantSingle, mr);
+    }
+
+    auto out = Value::matrixUninit(1, n + 1, ValueType::COMPLEX, mr);
+    (void)stem::poly::from_roots_into(evView, {out.complexDataMut(), n + 1});
+    if (wantSingle) out.setSingleComplex(true);
+    return detail::narrow_if_real(out, mr);
+}
+
+void eig(const Value &a, const Value &opt1, const Value &opt2,
+         keel::MutArrayRef<Value> outs, keel::Allocator *mr)
+{
+    const Value *B = nullptr;
+    bool wantMatrix = false;
+    auto parseOpt = [&](const Value &o) {
+        if (o.isUnset()) return;
+        if (o.isChar() || o.isString()) {
+            keel::String s = o.toString();
+            s.to_ascii_lower_in_place();
+            if (s == "matrix") wantMatrix = true;
+            else if (s == "vector" || s == "balance" || s == "chol" || s == "qz" || s == "nobalance") { /* accept */ }
+            else
+                throw Error(keel::format("eig: unknown option '{}'", s),
+                            0, 0, "eig", "", "numkit:eig:badOption");
+        } else {
+            if (B)
+                throw Error("eig: at most one matrix B is allowed",
+                            0, 0, "eig", "", "numkit:eig:tooManyMatrices");
+            B = &o;
+        }
+    };
+    parseOpt(opt1);
+    parseOpt(opt2);
+
+    const bool wantSingle = (a.type() == ValueType::SINGLE || (B && B->type() == ValueType::SINGLE));
+    if (B) {
+        if (outs.size() >= 2u) {
+            auto [V, D] = detail::eig_generalized_VD(a, *B, mr);
+            if (outs.size() >= 3u) {
+                Value Aw = detail::widenSingleToDouble(a, mr);
+                Value Bw = detail::widenSingleToDouble(*B, mr);
+                Value Binv = detail::widenSingleToDouble(inv(Bw, mr), mr);
+                const keel::usize n = Aw.dims().rows();
+                Value M = Value::matrixUninit(n, n, ValueType::DOUBLE, mr);
+                if (n > 0u) {
+                    keel::linalg::blas::gemm(
+                        keel::linalg::MatrixTranspose::NoTrans,
+                        keel::linalg::MatrixTranspose::NoTrans,
+                        n, n, n, 1.0,
+                        Binv.doubleData(), n,
+                        Aw.doubleData(), n,
+                        0.0, M.doubleDataMut(), n);
+                }
+                outs[2] = detail::narrowDoubleToSingleIf(leftEigenvectors(M, D, mr), wantSingle, mr);
+            }
+            outs[0] = keel::move(V);
+            outs[1] = keel::move(D);
+            return;
+        }
+        if (wantMatrix) {
+            auto [V, D] = detail::eig_generalized_VD(a, *B, mr);
+            (void)V;
+            if (!outs.empty()) outs[0] = keel::move(D);
+            return;
+        }
+        if (!outs.empty()) outs[0] = detail::eig_generalized_values(a, *B, mr);
+        return;
+    }
+
+    if (outs.size() >= 2u) {
+        auto [V, D] = eigVDAuto(a, mr);
+        if (outs.size() >= 3u)
+            outs[2] = detail::narrowDoubleToSingleIf(leftEigenvectors(a, D, mr), wantSingle, mr);
+        outs[0] = detail::narrowDoubleToSingleIf(V, wantSingle, mr);
+        outs[1] = detail::narrowDoubleToSingleIf(D, wantSingle, mr);
+        return;
+    }
+    if (wantMatrix) {
+        auto [V, D] = eigVDAuto(a, mr);
+        (void)V;
+        if (!outs.empty()) outs[0] = detail::narrowDoubleToSingleIf(D, wantSingle, mr);
+        return;
+    }
+    if (!outs.empty()) outs[0] = detail::narrowDoubleToSingleIf(eigValuesAuto(a, mr), wantSingle, mr);
+}
 
 } // namespace numkit::linalg

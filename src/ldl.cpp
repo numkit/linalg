@@ -1,63 +1,80 @@
-// toolboxes/linalg/src/ldl.cpp
-//
 // Block LDL' factorization Value adapter over keel::linalg::ldl_factor.
-//
 //   L * D * L' = A
-//
-// Migrated 2026-05-25 from toolboxes/builtin/src/language/arrays/ldl.cpp.
 
-#include <keel/core.h>
 #include <keel/algo.h>
-#include <keel/tuple.h>
-#include <keel/memory.h>
 #include <keel/arena.h>
 #include <keel/array.h>
 #include <keel/complex.h>
+#include <keel/core.h>
+#include <keel/format.h>
 #include <keel/linalg.h>
 #include <keel/math.h>
-#include <numkit/linalg/ldl.hpp>
+#include <keel/memory.h>
+#include <keel/string.h>
+#include <keel/tuple.h>
+#include <numkit/linalg.hpp>
 
-#include "linalg_detail.hpp"
-
-// Compute-only TU: Value substrate + Error, no engine. The ldl builtin
-// (CallContext wrapper) lives in ldl_reg.cpp.
-#include <numkit/value/value.hpp>
+#include "linalg_internal.hpp"
+#include <numkit/value/argcheck.hpp>
 #include <numkit/value/error.hpp>
-
+#include <numkit/value/value.hpp>
 
 namespace numkit::linalg {
 
-keel::Tuple<Value, Value, Value>
-ldl(const Value &A, bool upper_form, bool p_as_vector, keel::Allocator *mr)
+void ldl(const Value &a, const Value &opt1, const Value &opt2,
+         keel::MutArrayRef<Value> outs, keel::Allocator *mr)
 {
-    detail::requireDoubleInput(A, "ldl");
-    if (A.dims().is3D())
+    bool upper_form = false;
+    bool p_as_vector = false;
+    auto parseOpt = [&](const Value &o) {
+        if (o.isUnset()) return;
+        if (!o.isChar() && !o.isString())
+            throw Error("ldl: optional args must be 'lower'/'upper'/'matrix'/'vector'",
+                        0, 0, "ldl", "", "numkit:ldl:BadOpt");
+        const keel::String s = o.toString();
+        if      (s == "lower")  upper_form = false;
+        else if (s == "upper")  upper_form = true;
+        else if (s == "matrix") p_as_vector = false;
+        else if (s == "vector") p_as_vector = true;
+        else
+            throw Error(keel::format("ldl: unknown option '{}'", s),
+                        0, 0, "ldl", "", "numkit:ldl:BadOpt");
+    };
+    parseOpt(opt1);
+    parseOpt(opt2);
+
+    argcheck::requireFloat(a, "ldl", "A", 1);
+    if (a.dims().is3D())
         throw Error("ldl: input must be 2D",
                     0, 0, "ldl", "", "numkit:ldl:Not2D");
-    const keel::usize n = A.dims().rows();
-    if (A.dims().cols() != n)
+    const keel::usize n = a.dims().rows();
+    if (a.dims().cols() != n)
         throw Error("ldl: matrix must be square",
                     0, 0, "ldl", "", "numkit:ldl:NotSquare");
 
-    const bool wantSingle = (A.type() == ValueType::SINGLE);
+    const bool wantSingle = (a.type() == ValueType::SINGLE);
+    auto emit = [&](Value L, Value D, Value P) {
+        if (!outs.empty()) outs[0] = keel::move(L);
+        if (outs.size() >= 2u) outs[1] = keel::move(D);
+        if (outs.size() >= 3u) outs[2] = keel::move(P);
+    };
+
     if (n == 0) {
-        Value L0 = Value::matrix(0, 0, A.type(), mr);
-        Value D0 = Value::matrix(0, 0, A.type(), mr);
+        Value L0 = Value::matrix(0, 0, a.type(), mr);
+        Value D0 = Value::matrix(0, 0, a.type(), mr);
         Value P0 = p_as_vector ? Value::matrix(1, 0, ValueType::DOUBLE, mr)
                                : Value::matrix(0, 0, wantSingle ? ValueType::SINGLE : ValueType::DOUBLE, mr);
-        return {L0, D0, P0};
+        emit(keel::move(L0), keel::move(D0), keel::move(P0));
+        return;
     }
 
-    const Value Aw = detail::widenSingleToDouble(A, mr);
-
+    const Value Aw = detail::widenSingleToDouble(a, mr);
     keel::ArenaTemp scratch = keel::get_scratch(mr);
     if (Aw.isComplex()) {
         const keel::c64 *ad = Aw.complexData();
-        for (keel::usize j = 0; j < n; ++j) {
-            if (keel::abs(ad[j + j * n].imag()) > 0.0)
-                throw Error("ldl: matrix must have real diagonal",
-                            0, 0, "ldl", "", "numkit:ldl:ComplexDiag");
-        }
+        if (!keel::linalg::has_real_diagonal(keel::MatRef<keel::c64>({ad, n * n}, n, n), 0.0))
+            throw Error("ldl: matrix must have real diagonal",
+                        0, 0, "ldl", "", "numkit:ldl:ComplexDiag");
 
         keel::Array<keel::c64> L_buf(n * n, scratch.allocator());
         keel::Array<keel::f64> D_buf(n, scratch.allocator());
@@ -73,31 +90,19 @@ ldl(const Value &A, bool upper_form, bool p_as_vector, keel::Allocator *mr)
         Value L = Value::complexMatrix(n, n, mr);
         keel::c64 *Ld = L.complexDataMut();
         if (upper_form) {
-            keel::fill(Ld, Ld + n * n, keel::c64(0.0, 0.0));
-            for (keel::usize j = 0; j < n; ++j)
-                for (keel::usize i = 0; i <= j; ++i)
-                    Ld[i + j * n] = keel::conj(L_buf[j + i * n]);
+            keel::linalg::ldl_lower_to_upper(
+                keel::MatRef<keel::c64>({L_buf.data(), n * n}, n, n),
+                keel::MutMatRef<keel::c64>({Ld, n * n}, n, n));
         } else {
             keel::copy(L_buf.begin(), L_buf.end(), Ld);
         }
 
-        Value D = Value::complexMatrix(n, n, mr);
-        keel::c64 *Dd = D.complexDataMut();
-        keel::fill(Dd, Dd + n * n, keel::c64(0.0, 0.0));
-        for (keel::usize k = 0; k < n; ++k) Dd[k + k * n] = keel::c64(D_buf[k], 0.0);
-
-        Value P;
-        if (p_as_vector) {
-            P = Value::matrix(1, n, ValueType::DOUBLE, mr);
-            keel::f64 *pd = P.doubleDataMut();
-            for (keel::usize k = 0; k < n; ++k) pd[k] = keel::as<keel::f64>(k + 1);
-        } else {
-            P = Value::matrix(n, n, ValueType::DOUBLE, mr);
-            keel::f64 *pd = P.doubleDataMut();
-            keel::fill(pd, pd + n * n, 0.0);
-            for (keel::usize k = 0; k < n; ++k) pd[k + k * n] = 1.0;
-        }
-        return {L, D, P};
+        Value D = Value::fromDiag(D_buf.as_ref(), n, n, ValueType::COMPLEX, mr);
+        Value P = p_as_vector
+            ? Value::colonRange(1.0, keel::as<keel::f64>(n), mr)
+            : Value::eye(n, ValueType::DOUBLE, mr);
+        emit(keel::move(L), keel::move(D), keel::move(P));
+        return;
     }
 
     keel::Array<keel::f64> L_buf(n * n, scratch.allocator());
@@ -114,34 +119,20 @@ ldl(const Value &A, bool upper_form, bool p_as_vector, keel::Allocator *mr)
     Value L = Value::matrix(n, n, ValueType::DOUBLE, mr);
     keel::f64 *Ld = L.doubleDataMut();
     if (upper_form) {
-        keel::fill(Ld, Ld + n * n, 0.0);
-        for (keel::usize j = 0; j < n; ++j)
-            for (keel::usize i = 0; i <= j; ++i)
-                Ld[i + j * n] = L_buf[j + i * n];
+        keel::linalg::ldl_lower_to_upper(
+            keel::MatRef<keel::f64>({L_buf.data(), n * n}, n, n),
+            keel::MutMatRef<keel::f64>({Ld, n * n}, n, n));
     } else {
         keel::copy(L_buf.begin(), L_buf.end(), Ld);
     }
 
-    Value D = Value::matrix(n, n, ValueType::DOUBLE, mr);
-    keel::f64 *Dd = D.doubleDataMut();
-    keel::fill(Dd, Dd + n * n, 0.0);
-    for (keel::usize k = 0; k < n; ++k) Dd[k + k * n] = D_buf[k];
-
-    Value P;
-    if (p_as_vector) {
-        P = Value::matrix(1, n, ValueType::DOUBLE, mr);
-        keel::f64 *pd = P.doubleDataMut();
-        for (keel::usize k = 0; k < n; ++k) pd[k] = keel::as<keel::f64>(k + 1);
-    } else {
-        P = Value::matrix(n, n, ValueType::DOUBLE, mr);
-        keel::f64 *pd = P.doubleDataMut();
-        keel::fill(pd, pd + n * n, 0.0);
-        for (keel::usize k = 0; k < n; ++k) pd[k + k * n] = 1.0;
-        P = detail::narrowDoubleToSingleIf(P, wantSingle, mr);
-    }
-    return {detail::narrowDoubleToSingleIf(L, wantSingle, mr),
-            detail::narrowDoubleToSingleIf(D, wantSingle, mr),
-            P};
+    Value D = Value::fromDiag(D_buf.as_ref(), mr);
+    Value P = p_as_vector
+        ? Value::colonRange(1.0, keel::as<keel::f64>(n), mr)
+        : detail::narrowDoubleToSingleIf(Value::eye(n, ValueType::DOUBLE, mr), wantSingle, mr);
+    emit(detail::narrowDoubleToSingleIf(L, wantSingle, mr),
+         detail::narrowDoubleToSingleIf(D, wantSingle, mr),
+         keel::move(P));
 }
 
 } // namespace numkit::linalg
