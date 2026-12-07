@@ -34,10 +34,7 @@ keel::f64 single_rref_default_tol(const T *A, keel::usize M, keel::usize N)
         if (s > anorm) anorm = s;
     }
     const keel::f32 anorm_f = keel::as<keel::f32>(anorm);
-    const keel::f32 eps_f = keel::Limits<keel::f32>::kEpsilon;
-    const keel::f64 eps_anorm = (anorm_f == 0.0f)
-        ? keel::as<keel::f64>(eps_f)
-        : keel::as<keel::f64>(keel::nextafter(anorm_f, keel::Limits<keel::f32>::infinity()) - anorm_f);
+    const keel::f64 eps_anorm = keel::as<keel::f64>(keel::ulp(anorm_f));
     return keel::as<keel::f64>(keel::max(M, N)) * eps_anorm;
 }
 

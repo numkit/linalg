@@ -28,10 +28,10 @@ namespace {
 // Default tolerance for rank-cutoff: max(m,n) * eps(sigma_max).
 keel::f64 defaultRankTol(keel::usize m, keel::usize n, keel::f64 sigma_max, bool isSingle = false)
 {
-    const keel::f64 eps = isSingle
-        ? keel::as<keel::f64>(keel::Limits<keel::f32>::kEpsilon)
-        : keel::Limits<keel::f64>::kEpsilon;
-    return keel::as<keel::f64>(keel::max(m, n)) * sigma_max * eps;
+    const keel::f64 u = isSingle
+        ? keel::as<keel::f64>(keel::ulp(keel::as<keel::f32>(sigma_max)))
+        : keel::ulp(sigma_max);
+    return keel::as<keel::f64>(keel::max(m, n)) * u;
 }
 
 } // anonymous namespace
