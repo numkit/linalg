@@ -22,74 +22,12 @@
 
 namespace numkit::linalg::detail {
 
-inline void require2DMatrix(const Value &A, keel::StringRef fn,
-                            keel::StringRef argName = "A",
-                            keel::StringRef pageHint = {})
-{
-    if (A.dims().ndim() == 2)
-        return;
-    keel::String msg = keel::format("{}: input 1 ({}) must be a 2-D matrix (argument is {})",
-                                    fn, argName, A.shapeString());
-    if (!pageHint.empty())
-        keel::format_into(msg, "; use {} to compute each N-D page separately", pageHint);
-    msg.push_back('.');
-    throw Error(keel::move(msg), 0, 0, fn, "",
-                keel::format("numkit:{}:notMatrix", fn));
-}
-
 inline keel::f64 defaultRankTol(keel::usize m, keel::usize n, keel::f64 sigma_max, bool isSingle = false)
 {
     const keel::f64 u = isSingle
         ? keel::as<keel::f64>(keel::ulp(keel::as<keel::f32>(sigma_max)))
         : keel::ulp(sigma_max);
     return keel::as<keel::f64>(keel::max(m, n)) * u;
-}
-
-inline Value coerceToDoubleMatrix(const Value &A, keel::Allocator *mr)
-{
-    const ValueType t = A.type();
-    if (t == ValueType::DOUBLE || t == ValueType::COMPLEX)
-        return A;
-    if (t == ValueType::SINGLE || t == ValueType::LOGICAL
-        || t == ValueType::CHAR || isIntegerType(t))
-        return ops::toDoubleArray(A, mr);
-    return A;
-}
-
-template <typename T>
-struct is_complex { static constexpr bool value = false; };
-
-template <typename T>
-struct is_complex<keel::Complex<T>> { static constexpr bool value = true; };
-
-template <typename T>
-inline constexpr bool is_complex_v = is_complex<T>::value;
-
-template <typename T>
-inline const T *get_data(const Value &v)
-{
-    if constexpr (is_complex_v<T>)
-        return v.complexData();
-    else
-        return v.doubleData();
-}
-
-template <typename T>
-inline T *get_data_mut(Value &v)
-{
-    if constexpr (is_complex_v<T>)
-        return v.complexDataMut();
-    else
-        return v.doubleDataMut();
-}
-
-template <typename T>
-inline Value make_matrix(keel::usize rows, keel::usize cols, keel::Allocator *mr = nullptr)
-{
-    if constexpr (is_complex_v<T>)
-        return Value::complexMatrix(rows, cols, mr);
-    else
-        return Value::matrix(rows, cols, ValueType::DOUBLE, mr);
 }
 
 // ── Internal typed kernels shared across src/*.cpp ───────────────────────────

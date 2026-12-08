@@ -20,8 +20,8 @@ namespace {
 
 Value gsvd_values(const Value &A, const Value &B, keel::Allocator *mr)
 {
-    Value Ac = (A.type() == ValueType::LOGICAL) ? detail::coerceToDoubleMatrix(A, mr) : A;
-    Value Bc = (B.type() == ValueType::LOGICAL) ? detail::coerceToDoubleMatrix(B, mr) : B;
+    Value Ac = (A.type() == ValueType::LOGICAL) ? ops::toDoubleArray(A, mr) : A;
+    Value Bc = (B.type() == ValueType::LOGICAL) ? ops::toDoubleArray(B, mr) : B;
     argcheck::requireFloat(Ac, "gsvd", "A", 1);
     argcheck::requireFloat(Bc, "gsvd", "B", 2);
     if (Ac.dims().ndim() != 2 || Bc.dims().ndim() != 2)
@@ -62,8 +62,8 @@ Value gsvd_values(const Value &A, const Value &B, keel::Allocator *mr)
 
 void gsvd_full_impl(const Value &A, const Value &B, keel::MutArrayRef<Value> outs, keel::Allocator *mr)
 {
-    Value Ac = (A.type() == ValueType::LOGICAL) ? detail::coerceToDoubleMatrix(A, mr) : A;
-    Value Bc = (B.type() == ValueType::LOGICAL) ? detail::coerceToDoubleMatrix(B, mr) : B;
+    Value Ac = (A.type() == ValueType::LOGICAL) ? ops::toDoubleArray(A, mr) : A;
+    Value Bc = (B.type() == ValueType::LOGICAL) ? ops::toDoubleArray(B, mr) : B;
     argcheck::requireFloat(Ac, "gsvd", "A", 1);
     argcheck::requireFloat(Bc, "gsvd", "B", 2);
     if (Ac.dims().ndim() != 2 || Bc.dims().ndim() != 2)

@@ -232,7 +232,7 @@ Value det(const Value &a, keel::Allocator *mr)
 Value rank(const Value &a, const Value &tol, keel::Allocator *mr)
 {
     argcheck::requireFloat(a, "rank", "A", 1);
-    detail::require2DMatrix(a, "rank", "A", "pagesvd");
+    argcheck::require2DMatrix(a, "rank", "A", 1, "notMatrix", "pagesvd");
     const keel::f64 tolVal = tol.isUnset() ? -1.0 : tol.toScalar();
     const bool isSingle = a.type() == ValueType::SINGLE;
     Value Aw = ops::widenSingleToDouble(a, mr);
@@ -282,7 +282,7 @@ Value normest(const Value &a, keel::Allocator *mr)
                                  a.shapeString(), mtypeName(t)),
                     0, 0, "normest", "", "numkit:normest:inputType");
     const bool wantSingle = t == ValueType::SINGLE;
-    auto sv = detail::svd_values(detail::coerceToDoubleMatrix(a, mr), mr);
+    auto sv = detail::svd_values(ops::widenToFloat64(a, mr), mr);
     if (sv.numel() == 0)
         return ops::narrowDoubleToSingleIf(Value::scalar(0.0, mr), wantSingle, mr);
     return ops::narrowDoubleToSingleIf(Value::scalar(sv.doubleData()[0], mr), wantSingle, mr);

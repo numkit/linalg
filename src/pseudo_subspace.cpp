@@ -22,7 +22,7 @@ namespace detail {
 Value pinv_impl(const Value &a, keel::f64 tol, keel::Allocator *mr)
 {
     argcheck::requireFloat(a, "pinv", "A", 1);
-    detail::require2DMatrix(a, "pinv", "A", "pagepinv");
+    argcheck::require2DMatrix(a, "pinv", "A", 1, "notMatrix", "pagepinv");
     const bool wantSingle = (a.type() == ValueType::SINGLE);
     const Value Aw = ops::widenSingleToDouble(a, mr);
     auto [U, S, V] = detail::svd_decompose(Aw, mr);
@@ -63,7 +63,7 @@ Value pinv(const Value &a, const Value &tol, keel::Allocator *mr)
 Value orth(const Value &a, const Value &tol, keel::Allocator *mr)
 {
     argcheck::requireFloat(a, "orth", "A", 1);
-    detail::require2DMatrix(a, "orth", "A", "pagesvd");
+    argcheck::require2DMatrix(a, "orth", "A", 1, "notMatrix", "pagesvd");
     const keel::f64 tolVal = tol.isUnset() ? -1.0 : tol.toScalar();
     const bool wantSingle = (a.type() == ValueType::SINGLE);
     const Value Aw = ops::widenSingleToDouble(a, mr);
@@ -84,7 +84,7 @@ Value orth(const Value &a, const Value &tol, keel::Allocator *mr)
 Value null(const Value &a, const Value &tol, keel::Allocator *mr)
 {
     argcheck::requireFloat(a, "null", "A", 1);
-    detail::require2DMatrix(a, "null");
+    argcheck::require2DMatrix(a, "null", "A", 1, "notMatrix");
     const keel::f64 tolVal = tol.isUnset() ? -1.0 : tol.toScalar();
     const bool wantSingle = (a.type() == ValueType::SINGLE);
     const Value Aw = ops::widenSingleToDouble(a, mr);

@@ -35,7 +35,7 @@ lu_decompose_impl(const Value &A, keel::Allocator *mr)
     keel::ArenaTemp scratch = keel::get_scratch(mr);
     keel::Array<T> LU(m * n, scratch.allocator());
     keel::Array<keel::i32> piv(keel::max<keel::usize>(k, 1), scratch.allocator());
-    const T *src = detail::get_data<T>(A);
+    const T *src = A.data<T>();
     keel::copy(src, src + m * n, LU.begin());
     const keel::MutMatRef<T> luRef({LU.data(), m * n}, m, n);
     const keel::MutArrayRef<keel::i32> pivRef(piv.data(), piv.size());
@@ -48,15 +48,15 @@ lu_decompose_impl(const Value &A, keel::Allocator *mr)
         (void)keel::linalg::lu_factor_general(luRef, pivRef);
     }
 
-    Value Lout = detail::make_matrix<T>(m, k, mr);
-    Value Uout = detail::make_matrix<T>(k, n, mr);
+    Value Lout = Value::matrixTyped<T>(m, k, mr);
+    Value Uout = Value::matrixTyped<T>(k, n, mr);
     Value Pout = Value::matrix(m, m, ValueType::DOUBLE, mr);
     (void)keel::linalg::lu_unpack(
         keel::MatRef<T>({LU.data(), m * n}, m, n),
         keel::ArrayRef<keel::i32>(piv.data(), piv.size()),
-        keel::MutMatRef<T>({detail::get_data_mut<T>(Lout), m * k}, m, k),
-        keel::MutMatRef<T>({detail::get_data_mut<T>(Uout), k * n}, k, n),
-        keel::MutMatRef<keel::f64>({Pout.doubleDataMut(), m * m}, m, m),
+        Lout.mutMatRef<T>(),
+        Uout.mutMatRef<T>(),
+        Pout.mutMatRef<keel::f64>(),
         scratch.allocator());
 
     return keel::make_tuple(ops::narrowComplexIfReal(Lout, mr), ops::narrowComplexIfReal(Uout, mr), keel::move(Pout));
@@ -70,9 +70,9 @@ Value lu_combined_impl(const Value &A, keel::Allocator *mr)
     const keel::usize k = keel::min(m, n);
     keel::ArenaTemp scratch = keel::get_scratch(mr);
     keel::Array<keel::i32> piv(keel::max<keel::usize>(k, 1), scratch.allocator());
-    Value out = detail::make_matrix<T>(m, n, mr);
-    T *LU = detail::get_data_mut<T>(out);
-    const T *src = detail::get_data<T>(A);
+    Value out = Value::matrixUninitTyped<T>(m, n, mr);
+    T *LU = out.dataMut<T>();
+    const T *src = A.data<T>();
     keel::copy(src, src + m * n, LU);
     const keel::MutMatRef<T> luRef({LU, m * n}, m, n);
     const keel::MutArrayRef<keel::i32> pivRef(piv.data(), piv.size());
@@ -270,9 +270,9 @@ svd_decompose(const Value &A, keel::Allocator *mr)
 
     if (m_in == 0 || n_in == 0) {
         return keel::make_tuple(
-            ops::narrowDoubleToSingleIf(detail::make_matrix<keel::f64>(m_in, m_in, mr), wantSingle, mr),
-            ops::narrowDoubleToSingleIf(detail::make_matrix<keel::f64>(m_in, n_in, mr), wantSingle, mr),
-            ops::narrowDoubleToSingleIf(detail::make_matrix<keel::f64>(n_in, n_in, mr), wantSingle, mr));
+            ops::narrowDoubleToSingleIf(Value::matrixTyped<keel::f64>(m_in, m_in, mr), wantSingle, mr),
+            ops::narrowDoubleToSingleIf(Value::matrixTyped<keel::f64>(m_in, n_in, mr), wantSingle, mr),
+            ops::narrowDoubleToSingleIf(Value::matrixTyped<keel::f64>(n_in, n_in, mr), wantSingle, mr));
     }
 
     const Value Aw = ops::widenSingleToDouble(A, mr);
