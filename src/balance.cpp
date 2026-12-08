@@ -21,9 +21,7 @@ namespace numkit::linalg {
 void balance(const Value &a, const Value &opt, keel::MutArrayRef<Value> outs, keel::Allocator *mr)
 {
     argcheck::requireFloat(a, "balance", "A", 1);
-    if (a.dims().is3D())
-        throw Error("balance: input must be 2D",
-                    0, 0, "balance", "", "numkit:balance:Not2D");
+    argcheck::require2DMatrix(a, "balance", "A", 1, "Not2D");
     const keel::usize n = a.dims().rows();
     if (a.dims().cols() != n)
         throw Error("balance: matrix must be square",
@@ -31,7 +29,7 @@ void balance(const Value &a, const Value &opt, keel::MutArrayRef<Value> outs, ke
 
     bool noperm = false;
     if (!opt.isUnset()) {
-        if (!opt.isChar() && !opt.isString())
+        if (!opt.isText())
             throw Error("balance: optional arg must be 'noperm'",
                         0, 0, "balance", "", "numkit:balance:BadOpt");
         const keel::String s = opt.toString();
@@ -42,7 +40,7 @@ void balance(const Value &a, const Value &opt, keel::MutArrayRef<Value> outs, ke
     }
 
     const bool wantSingle = (a.type() == ValueType::SINGLE);
-    const Value Aw = detail::widenSingleToDouble(a, mr);
+    const Value Aw = ops::widenSingleToDouble(a, mr);
     Value B = Value::matrix(n, n, Aw.type(), mr);
     Value d_col;
     Value perm_col;
@@ -50,7 +48,7 @@ void balance(const Value &a, const Value &opt, keel::MutArrayRef<Value> outs, ke
     if (n == 0) {
         d_col = Value::matrix(0, 0, wantSingle ? ValueType::SINGLE : ValueType::DOUBLE, mr);
         perm_col = Value::matrix(0, 0, ValueType::DOUBLE, mr);
-        B = detail::narrowDoubleToSingleIf(B, wantSingle, mr);
+        B = ops::narrowDoubleToSingleIf(B, wantSingle, mr);
     } else {
         keel::ArenaTemp scratch = keel::get_scratch(mr);
         keel::Array<keel::f64> d(n, scratch.allocator());
@@ -73,8 +71,8 @@ void balance(const Value &a, const Value &opt, keel::MutArrayRef<Value> outs, ke
         }
 
         perm_col = Value::fromIndices0Based(perm.as_ref(), /*asRow=*/false, mr);
-        d_col = detail::narrowDoubleToSingleIf(Value::fromCol(d.as_ref(), mr), wantSingle, mr);
-        B = detail::narrowDoubleToSingleIf(B, wantSingle, mr);
+        d_col = ops::narrowDoubleToSingleIf(Value::fromCol(d.as_ref(), mr), wantSingle, mr);
+        B = ops::narrowDoubleToSingleIf(B, wantSingle, mr);
     }
 
     if (outs.size() <= 1u) {
@@ -87,7 +85,7 @@ void balance(const Value &a, const Value &opt, keel::MutArrayRef<Value> outs, ke
         } else {
             keel::ArenaTemp scratch = keel::get_scratch(mr);
             Value T = Value::fromDiag(d_col.viewDouble(scratch), n, n, ValueType::DOUBLE, mr);
-            outs[0] = detail::narrowDoubleToSingleIf(T, wantSingle, mr);
+            outs[0] = ops::narrowDoubleToSingleIf(T, wantSingle, mr);
         }
         outs[1] = keel::move(B);
         return;

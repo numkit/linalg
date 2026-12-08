@@ -34,7 +34,7 @@ Value funm_eval(const Value &A, keel::FunctionRef<keel::c64(keel::c64)> f, keel:
     const bool wantSingle = A.type() == ValueType::SINGLE;
     if (n == 0) return Value::matrix(0, 0, wantSingle ? ValueType::SINGLE : ValueType::DOUBLE, mr);
 
-    Value Aw = detail::widenSingleToDouble(A, mr);
+    Value Aw = ops::widenSingleToDouble(A, mr);
     keel::ArenaTemp scratch = keel::get_scratch(mr);
 
     auto out = Value::complexMatrix(n, n, mr);
@@ -45,7 +45,7 @@ Value funm_eval(const Value &A, keel::FunctionRef<keel::c64(keel::c64)> f, keel:
             mr).is_ok())
         throw Error("funm: Schur iteration failed to converge", 0, 0, "funm", "", "numkit:funm:noConverge");
 
-    return detail::narrowDoubleToSingleIf(detail::narrow_if_real(out, mr), wantSingle, mr);
+    return ops::narrowDoubleToSingleIf(ops::narrowComplexIfReal(out, mr), wantSingle, mr);
 }
 
 Value funm_by_name(const Value &A, keel::StringRef fnName, keel::Allocator *mr)
@@ -77,7 +77,7 @@ Value expm(const Value &a, keel::Allocator *mr)
     if (n == 0) return Value::matrix(0, 0, a.type(), mr);
 
     const bool wantSingle = a.type() == ValueType::SINGLE;
-    Value Aw = detail::widenSingleToDouble(a, mr);
+    Value Aw = ops::widenSingleToDouble(a, mr);
 
     if (Aw.isComplex()) {
         auto out = Value::complexMatrix(n, n, mr);
@@ -87,7 +87,7 @@ Value expm(const Value &a, keel::Allocator *mr)
                 mr).is_ok())
             throw Error("expm: Pade denominator is singular",
                         0, 0, "expm", "", "numkit:expm:singular");
-        return detail::narrow_if_real(out, mr);
+        return ops::narrowComplexIfReal(out, mr);
     }
 
     auto out = Value::matrix(n, n, ValueType::DOUBLE, mr);
@@ -97,7 +97,7 @@ Value expm(const Value &a, keel::Allocator *mr)
             mr).is_ok())
         throw Error("expm: Pade denominator is singular",
                     0, 0, "expm", "", "numkit:expm:singular");
-    return detail::narrowDoubleToSingleIf(out, wantSingle, mr);
+    return ops::narrowDoubleToSingleIf(out, wantSingle, mr);
 }
 
 Value sqrtm(const Value &a, keel::Allocator *mr)
@@ -116,7 +116,7 @@ Value sqrtm(const Value &a, keel::Allocator *mr)
             const keel::f64 v = a.toScalar();
             if (keel::is_finite(v) && v >= 0.0) {
                 Value out = Value::scalar(keel::sqrt(v), mr);
-                return detail::narrowDoubleToSingleIf(out, wantSingle, mr);
+                return ops::narrowDoubleToSingleIf(out, wantSingle, mr);
             }
         } else if (n == 2) {
             keel::ArenaTemp fastScratch = keel::get_scratch(mr);
@@ -124,12 +124,12 @@ Value sqrtm(const Value &a, keel::Allocator *mr)
             if (keel::linalg::try_sqrtm_2x2_real(
                     a.viewMatDouble(fastScratch),
                     keel::MutMatRef<keel::f64>({out.doubleDataMut(), 4u}, 2u, 2u))) {
-                return detail::narrowDoubleToSingleIf(out, wantSingle, mr);
+                return ops::narrowDoubleToSingleIf(out, wantSingle, mr);
             }
         }
     }
 
-    Value Aw = detail::widenSingleToDouble(a, mr);
+    Value Aw = ops::widenSingleToDouble(a, mr);
     keel::ArenaTemp scratch = keel::get_scratch(mr);
 
     auto out = Value::complexMatrix(n, n, mr);
@@ -139,7 +139,7 @@ Value sqrtm(const Value &a, keel::Allocator *mr)
             mr).is_ok())
         throw Error("sqrtm: Schur iteration failed to converge", 0, 0, "sqrtm", "", "numkit:sqrtm:noConverge");
 
-    return detail::narrowDoubleToSingleIf(detail::narrow_if_real(out, mr), wantSingle, mr);
+    return ops::narrowDoubleToSingleIf(ops::narrowComplexIfReal(out, mr), wantSingle, mr);
 }
 
 Value sylvester(const Value &a, const Value &b, const Value &c, keel::Allocator *mr)
@@ -183,9 +183,9 @@ Value sylvester(const Value &a, const Value &b, const Value &c, keel::Allocator 
         throw Error("sylvester: inputs must have compatible size (empty operand).",
                     0, 0, "sylvester", "", "numkit:sylvester:inputMustBeCompatibleSize");
 
-    const Value Aw = detail::widenSingleToDouble(a, mr);
-    const Value Bw = detail::widenSingleToDouble(b, mr);
-    const Value Cw = detail::widenSingleToDouble(c, mr);
+    const Value Aw = ops::widenSingleToDouble(a, mr);
+    const Value Bw = ops::widenSingleToDouble(b, mr);
+    const Value Cw = ops::widenSingleToDouble(c, mr);
 
     auto out = Value::complexMatrix(m, n, mr);
     if (!keel::linalg::sylvester(
@@ -198,20 +198,20 @@ Value sylvester(const Value &a, const Value &b, const Value &c, keel::Allocator 
         if (!a.isComplex() && !b.isComplex() && !c.isComplex()) {
             Value r = Value::matrixUninit(m, n, ValueType::DOUBLE, mr);
             keel::fill_n(r.doubleDataMut(), m * n, qnan);
-            return wantSingle ? detail::narrowDoubleToSingle(r, mr) : r;
+            return wantSingle ? ops::narrowDoubleToSingle(r, mr) : r;
         }
         keel::fill_n(out.complexDataMut(), m * n, keel::c64(qnan, qnan));
         return out;
     }
 
-    Value res = detail::narrow_if_real(keel::move(out), mr);
+    Value res = ops::narrowComplexIfReal(keel::move(out), mr);
     if (!a.isComplex() && !b.isComplex() && !c.isComplex() && res.isComplex()) {
         Value r = Value::matrixUninit(m, n, ValueType::DOUBLE, mr);
         keel::vmath::real(res.complexData(), r.doubleDataMut(), m * n);
         res = keel::move(r);
     }
     if (wantSingle && !res.isComplex()) {
-        return detail::narrowDoubleToSingle(res, mr);
+        return ops::narrowDoubleToSingle(res, mr);
     }
     return res;
 }
@@ -227,7 +227,7 @@ Value logm(const Value &a, keel::Allocator *mr)
     const bool wantSingle = a.type() == ValueType::SINGLE;
     if (n == 0) return Value::matrix(0, 0, wantSingle ? ValueType::SINGLE : ValueType::DOUBLE, mr);
 
-    Value Aw = detail::widenSingleToDouble(a, mr);
+    Value Aw = ops::widenSingleToDouble(a, mr);
     keel::ArenaTemp scratch = keel::get_scratch(mr);
 
     auto out = Value::complexMatrix(n, n, mr);
@@ -237,7 +237,7 @@ Value logm(const Value &a, keel::Allocator *mr)
             mr).is_ok())
         throw Error("logm: Schur iteration failed to converge", 0, 0, "logm", "", "numkit:logm:noConverge");
 
-    return detail::narrowDoubleToSingleIf(detail::narrow_if_real(out, mr), wantSingle, mr);
+    return ops::narrowDoubleToSingleIf(ops::narrowComplexIfReal(out, mr), wantSingle, mr);
 }
 
 Value expmv(const Value &t, const Value &a, const Value &v, keel::Allocator *mr)
@@ -268,7 +268,7 @@ Value expmv(const Value &t, const Value &a, const Value &v, keel::Allocator *mr)
     if (n == 0)
         return Value::matrix(0, 1, wantSingle ? ValueType::SINGLE : ValueType::DOUBLE, mr);
 
-    Value Aw = detail::widenSingleToDouble(a, mr);
+    Value Aw = ops::widenSingleToDouble(a, mr);
     keel::ArenaTemp scratch = keel::get_scratch(mr);
 
     auto out = Value::matrix(n, 1, ValueType::DOUBLE, mr);
@@ -280,7 +280,7 @@ Value expmv(const Value &t, const Value &a, const Value &v, keel::Allocator *mr)
             mr).is_ok())
         throw Error("expmv: Pade denominator is singular", 0, 0, "expmv", "", "numkit:expmv:singular");
 
-    return detail::narrowDoubleToSingleIf(out, wantSingle, mr);
+    return ops::narrowDoubleToSingleIf(out, wantSingle, mr);
 }
 
 Value funm(const Value &a, keel::FunctionRef<keel::c64(keel::c64)> fn, keel::Allocator *mr)
@@ -291,7 +291,7 @@ Value funm(const Value &a, keel::FunctionRef<keel::c64(keel::c64)> fn, keel::All
 Value funm(const Value &a, const Value &fn, PluginContext *ctx, keel::Allocator *mr)
 {
     keel::StringRef knownName;
-    if (fn.isChar() || fn.isString()) {
+    if (fn.isText()) {
         knownName = fn.asStringRef();
     } else if (fn.isFuncHandle()) {
         knownName = fn.funcHandleNameRef();

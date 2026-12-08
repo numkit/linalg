@@ -36,8 +36,8 @@ Value gsvd_values(const Value &A, const Value &B, keel::Allocator *mr)
     if (m == 0 || n == 0 || p == 0)
         return Value::matrix(0, 1, wantSingle ? ValueType::SINGLE : ValueType::DOUBLE, mr);
 
-    Ac = detail::widenSingleToDouble(Ac, mr);
-    Bc = detail::widenSingleToDouble(Bc, mr);
+    Ac = ops::widenSingleToDouble(Ac, mr);
+    Bc = ops::widenSingleToDouble(Bc, mr);
 
     const keel::usize num_vals = keel::min(m, n);
     Value sigmas = Value::matrix(num_vals, 1, ValueType::DOUBLE, mr);
@@ -57,7 +57,7 @@ Value gsvd_values(const Value &A, const Value &B, keel::Allocator *mr)
             mr);
     }
 
-    return detail::narrowDoubleToSingleIf(sigmas, wantSingle, mr);
+    return ops::narrowDoubleToSingleIf(sigmas, wantSingle, mr);
 }
 
 void gsvd_full_impl(const Value &A, const Value &B, keel::MutArrayRef<Value> outs, keel::Allocator *mr)
@@ -92,8 +92,8 @@ void gsvd_full_impl(const Value &A, const Value &B, keel::MutArrayRef<Value> out
         return;
     }
 
-    Ac = detail::widenSingleToDouble(Ac, mr);
-    Bc = detail::widenSingleToDouble(Bc, mr);
+    Ac = ops::widenSingleToDouble(Ac, mr);
+    Bc = ops::widenSingleToDouble(Bc, mr);
 
     auto C = Value::matrix(m, n, ValueType::DOUBLE, mr);
     auto S_out = Value::matrix(p, n, ValueType::DOUBLE, mr);
@@ -112,11 +112,11 @@ void gsvd_full_impl(const Value &A, const Value &B, keel::MutArrayRef<Value> out
             keel::MutMatRef<keel::f64>({C.doubleDataMut(), m * n}, m, n),
             keel::MutMatRef<keel::f64>({S_out.doubleDataMut(), p * n}, p, n),
             mr);
-        emit(detail::narrowDoubleToSingleIf(detail::narrow_if_real(U, mr), wantSingle, mr),
-             detail::narrowDoubleToSingleIf(detail::narrow_if_real(V, mr), wantSingle, mr),
-             detail::narrowDoubleToSingleIf(detail::narrow_if_real(X, mr), wantSingle, mr),
-             detail::narrowDoubleToSingleIf(C, wantSingle, mr),
-             detail::narrowDoubleToSingleIf(S_out, wantSingle, mr));
+        emit(ops::narrowDoubleToSingleIf(ops::narrowComplexIfReal(U, mr), wantSingle, mr),
+             ops::narrowDoubleToSingleIf(ops::narrowComplexIfReal(V, mr), wantSingle, mr),
+             ops::narrowDoubleToSingleIf(ops::narrowComplexIfReal(X, mr), wantSingle, mr),
+             ops::narrowDoubleToSingleIf(C, wantSingle, mr),
+             ops::narrowDoubleToSingleIf(S_out, wantSingle, mr));
         return;
     }
 
@@ -132,11 +132,11 @@ void gsvd_full_impl(const Value &A, const Value &B, keel::MutArrayRef<Value> out
         keel::MutMatRef<keel::f64>({C.doubleDataMut(), m * n}, m, n),
         keel::MutMatRef<keel::f64>({S_out.doubleDataMut(), p * n}, p, n),
         mr);
-    emit(detail::narrowDoubleToSingleIf(U, wantSingle, mr),
-         detail::narrowDoubleToSingleIf(V, wantSingle, mr),
-         detail::narrowDoubleToSingleIf(X, wantSingle, mr),
-         detail::narrowDoubleToSingleIf(C, wantSingle, mr),
-         detail::narrowDoubleToSingleIf(S_out, wantSingle, mr));
+    emit(ops::narrowDoubleToSingleIf(U, wantSingle, mr),
+         ops::narrowDoubleToSingleIf(V, wantSingle, mr),
+         ops::narrowDoubleToSingleIf(X, wantSingle, mr),
+         ops::narrowDoubleToSingleIf(C, wantSingle, mr),
+         ops::narrowDoubleToSingleIf(S_out, wantSingle, mr));
 }
 
 } // anonymous namespace

@@ -73,8 +73,8 @@ void ordschur_select(const Value &u, const Value &t, const Value &select,
         keel::MutMatRef<keel::c64>({Tc, n * n}, n, n),
         mr);
 
-    if (!outs.empty()) outs[0] = detail::narrowDoubleToSingleIf(detail::narrow_if_real(U_out, mr), wantSingle, mr);
-    if (outs.size() >= 2u) outs[1] = detail::narrowDoubleToSingleIf(detail::narrow_if_real(T_out, mr), wantSingle, mr);
+    if (!outs.empty()) outs[0] = ops::narrowDoubleToSingleIf(ops::narrowComplexIfReal(U_out, mr), wantSingle, mr);
+    if (outs.size() >= 2u) outs[1] = ops::narrowDoubleToSingleIf(ops::narrowComplexIfReal(T_out, mr), wantSingle, mr);
 }
 
 void ordschur_domain(const Value &u, const Value &t, keel::StringRef domain,
@@ -110,7 +110,7 @@ void ordschur_domain(const Value &u, const Value &t, keel::StringRef domain,
 void ordschur(const Value &u, const Value &t, const Value &clusters,
               keel::MutArrayRef<Value> outs, keel::Allocator *mr)
 {
-    if (clusters.isChar() || clusters.isString()) {
+    if (clusters.isText()) {
         ordschur_domain(u, t, clusters.toString(), outs, mr);
     } else {
         ordschur_select(u, t, clusters, outs, mr);

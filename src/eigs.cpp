@@ -30,7 +30,7 @@ void parseSigmaOpt(const Value &sigma, keel::linalg::EigsSigmaMode &mode, keel::
     shiftVal = keel::c64(0.0, 0.0);
     if (sigma.isUnset() || sigma.isEmpty()) return;
 
-    if (sigma.isChar() || sigma.isString()) {
+    if (sigma.isText()) {
         keel::String raw = sigma.toString();
         if (keel::linalg::parse_eigs_sigma_mode(raw.as_ref(), mode)) return;
         raw.to_ascii_lower_in_place();
@@ -69,8 +69,8 @@ keel::Tuple<Value, Value> eigs_from_VD(const Value &V, const Value &D, keel::usi
         keel::MutMatRef<keel::c64>({Dk.complexDataMut(), k * k}, k, k),
         scratch.allocator());
 
-    return {detail::narrowDoubleToSingleIf(detail::narrow_if_real(Vk, mr), wantSingle, mr),
-            detail::narrowDoubleToSingleIf(detail::narrow_if_real(Dk, mr), wantSingle, mr)};
+    return {ops::narrowDoubleToSingleIf(ops::narrowComplexIfReal(Vk, mr), wantSingle, mr),
+            ops::narrowDoubleToSingleIf(ops::narrowComplexIfReal(Dk, mr), wantSingle, mr)};
 }
 
 Value eigs_values_impl(const Value &A, keel::usize k, const Value &sigma, keel::Allocator *mr)
@@ -91,7 +91,7 @@ Value eigs_values_impl(const Value &A, keel::usize k, const Value &sigma, keel::
     keel::c64 shift(0.0, 0.0);
     parseSigmaOpt(sigma, mode, shift);
 
-    Value Aw = detail::widenSingleToDouble(A, mr);
+    Value Aw = ops::widenSingleToDouble(A, mr);
     Value ev = (Aw.isComplex() || !detail::isSymmetricApprox(Aw, 1e-10))
                    ? detail::eig_general_values(Aw, mr)
                    : detail::eig_values(Aw, mr);
@@ -103,7 +103,7 @@ Value eigs_values_impl(const Value &A, keel::usize k, const Value &sigma, keel::
         keel::MutArrayRef<keel::c64>(out.complexDataMut(), k),
         scratch.allocator());
 
-    return detail::narrowDoubleToSingleIf(detail::narrow_if_real(out, mr), wantSingle, mr);
+    return ops::narrowDoubleToSingleIf(ops::narrowComplexIfReal(out, mr), wantSingle, mr);
 }
 
 keel::Tuple<Value, Value> eigs_vd_impl(const Value &A, keel::usize k, const Value &sigma, keel::Allocator *mr)
@@ -123,7 +123,7 @@ keel::Tuple<Value, Value> eigs_vd_impl(const Value &A, keel::usize k, const Valu
     }
     if (k > n) k = n;
 
-    Value Aw = detail::widenSingleToDouble(A, mr);
+    Value Aw = ops::widenSingleToDouble(A, mr);
     auto [V, D] = eig_auto(Aw, mr);
     return eigs_from_VD(V, D, n, k, sigma, wantSingle, mr);
 }
@@ -150,7 +150,7 @@ keel::Tuple<Value, Value> eigs_gen_vd_impl(const Value &A, const Value &B, keel:
     }
     if (k > n) k = n;
 
-    if (n > 96 && 2 * k < n && (sigma.isChar() || sigma.isString())) {
+    if (n > 96 && 2 * k < n && (sigma.isText())) {
         keel::String raw = sigma.toString();
         keel::StringRef sr = raw.as_ref();
         if (sr.equals_ignore_ascii_case("smallestabs") || sr.equals_ignore_ascii_case("sm")) {
@@ -181,7 +181,7 @@ void eigs(const Value &a, keel::ArrayRef<Value> opts,
 
     bool hasB = false;
     if (!opts.empty() && !opts[0].isUnset() && !opts[0].isEmpty()
-        && !opts[0].isChar() && !opts[0].isString() && !opts[0].isStruct()) {
+        && !opts[0].isText() && !opts[0].isStruct()) {
         if (!opts[0].isScalar()) {
             hasB = true;
         } else if (a.dims().rows() == 1 && a.dims().cols() == 1
@@ -246,11 +246,11 @@ void svds(const Value &a, const Value &k_val, const Value &sigma, const Value &o
             return;
         }
         if (k > min_mn) k = min_mn;
-        Value Aw = detail::widenSingleToDouble(a, mr);
+        Value Aw = ops::widenSingleToDouble(a, mr);
         Value sv = detail::svd_values(Aw, mr);
         Value out = Value::matrix(k, 1, ValueType::DOUBLE, mr);
         keel::copy(sv.doubleData(), sv.doubleData() + k, out.doubleDataMut());
-        if (!outs.empty()) outs[0] = detail::narrowDoubleToSingleIf(out, wantSingle, mr);
+        if (!outs.empty()) outs[0] = ops::narrowDoubleToSingleIf(out, wantSingle, mr);
         return;
     }
 
@@ -262,17 +262,17 @@ void svds(const Value &a, const Value &k_val, const Value &sigma, const Value &o
     }
     if (k > min_mn) k = min_mn;
 
-    Value Aw = detail::widenSingleToDouble(a, mr);
+    Value Aw = ops::widenSingleToDouble(a, mr);
     auto [U, S, V] = detail::svd_decompose(Aw, mr);
 
     Value Uk = U.sliceCols(0u, k, mr);
     Value Sk = S.sliceBlock(k, k, mr);
     Value Vk = V.sliceCols(0u, k, mr);
 
-    outs[0] = detail::narrowDoubleToSingleIf(detail::narrow_if_real(Uk, mr), wantSingle, mr);
-    outs[1] = detail::narrowDoubleToSingleIf(detail::narrow_if_real(Sk, mr), wantSingle, mr);
+    outs[0] = ops::narrowDoubleToSingleIf(ops::narrowComplexIfReal(Uk, mr), wantSingle, mr);
+    outs[1] = ops::narrowDoubleToSingleIf(ops::narrowComplexIfReal(Sk, mr), wantSingle, mr);
     if (outs.size() >= 3u)
-        outs[2] = detail::narrowDoubleToSingleIf(detail::narrow_if_real(Vk, mr), wantSingle, mr);
+        outs[2] = ops::narrowDoubleToSingleIf(ops::narrowComplexIfReal(Vk, mr), wantSingle, mr);
 }
 
 } // namespace numkit::linalg

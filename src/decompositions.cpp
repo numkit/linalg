@@ -59,7 +59,7 @@ lu_decompose_impl(const Value &A, keel::Allocator *mr)
         keel::MutMatRef<keel::f64>({Pout.doubleDataMut(), m * m}, m, m),
         scratch.allocator());
 
-    return keel::make_tuple(detail::narrow_if_real(Lout, mr), detail::narrow_if_real(Uout, mr), keel::move(Pout));
+    return keel::make_tuple(ops::narrowComplexIfReal(Lout, mr), ops::narrowComplexIfReal(Uout, mr), keel::move(Pout));
 }
 
 template <typename T>
@@ -84,7 +84,7 @@ Value lu_combined_impl(const Value &A, keel::Allocator *mr)
     } else {
         (void)keel::linalg::lu_factor_general(luRef, pivRef);
     }
-    return detail::narrow_if_real(out, mr);
+    return ops::narrowComplexIfReal(out, mr);
 }
 
 } // anonymous namespace
@@ -100,15 +100,15 @@ lu_decompose(const Value &A, keel::Allocator *mr)
                     0, 0, "lu", "", "numkit:lu:notMatrix");
 
     const bool wantSingle = (A.type() == ValueType::SINGLE);
-    const Value Aw = detail::widenSingleToDouble(A, mr);
+    const Value Aw = ops::widenSingleToDouble(A, mr);
 
     auto [L, U, P] = Aw.isComplex()
         ? lu_decompose_impl<keel::c64>(Aw, mr)
         : lu_decompose_impl<keel::f64>(Aw, mr);
     if (wantSingle) {
-        L = detail::narrowDoubleToSingle(L, mr);
-        U = detail::narrowDoubleToSingle(U, mr);
-        P = detail::narrowDoubleToSingle(P, mr);
+        L = ops::narrowDoubleToSingle(L, mr);
+        U = ops::narrowDoubleToSingle(U, mr);
+        P = ops::narrowDoubleToSingle(P, mr);
     }
     return keel::make_tuple(keel::move(L), keel::move(U), keel::move(P));
 }
@@ -121,11 +121,11 @@ Value lu_combined(const Value &A, keel::Allocator *mr)
                     0, 0, "lu", "", "numkit:lu:notMatrix");
 
     const bool wantSingle = (A.type() == ValueType::SINGLE);
-    const Value Aw = detail::widenSingleToDouble(A, mr);
+    const Value Aw = ops::widenSingleToDouble(A, mr);
 
     if (Aw.isComplex())
-        return detail::narrowDoubleToSingleIf(lu_combined_impl<keel::c64>(Aw, mr), wantSingle, mr);
-    return detail::narrowDoubleToSingleIf(lu_combined_impl<keel::f64>(Aw, mr), wantSingle, mr);
+        return ops::narrowDoubleToSingleIf(lu_combined_impl<keel::c64>(Aw, mr), wantSingle, mr);
+    return ops::narrowDoubleToSingleIf(lu_combined_impl<keel::f64>(Aw, mr), wantSingle, mr);
 }
 
 keel::Tuple<Value, Value>
@@ -146,10 +146,10 @@ qr_decompose(const Value &A, keel::Allocator *mr)
         auto Q = Value::eye(m, ValueType::DOUBLE, mr);
         auto R = Value::matrix(m, 0, ValueType::DOUBLE, mr);
         return keel::make_tuple(
-            detail::narrowDoubleToSingleIf(Q, wantSingle, mr),
-            detail::narrowDoubleToSingleIf(R, wantSingle, mr));
+            ops::narrowDoubleToSingleIf(Q, wantSingle, mr),
+            ops::narrowDoubleToSingleIf(R, wantSingle, mr));
     }
-    const Value Aw = detail::widenSingleToDouble(A, mr);
+    const Value Aw = ops::widenSingleToDouble(A, mr);
     if (Aw.isComplex()) {
         auto Q = Value::complexMatrix(m, m, mr);
         auto R = Value::complexMatrix(m, n, mr);
@@ -159,8 +159,8 @@ qr_decompose(const Value &A, keel::Allocator *mr)
             keel::MutMatRef<keel::c64>({R.complexDataMut(), m * n}, m, n),
             mr);
         return keel::make_tuple(
-            detail::narrowDoubleToSingleIf(detail::narrow_if_real(Q, mr), wantSingle, mr),
-            detail::narrowDoubleToSingleIf(detail::narrow_if_real(R, mr), wantSingle, mr));
+            ops::narrowDoubleToSingleIf(ops::narrowComplexIfReal(Q, mr), wantSingle, mr),
+            ops::narrowDoubleToSingleIf(ops::narrowComplexIfReal(R, mr), wantSingle, mr));
     }
     auto Q = Value::matrix(m, m, ValueType::DOUBLE, mr);
     auto R = Value::matrix(m, n, ValueType::DOUBLE, mr);
@@ -170,8 +170,8 @@ qr_decompose(const Value &A, keel::Allocator *mr)
         keel::MutMatRef<keel::f64>({R.doubleDataMut(), m * n}, m, n),
         mr);
     return keel::make_tuple(
-        detail::narrowDoubleToSingleIf(Q, wantSingle, mr),
-        detail::narrowDoubleToSingleIf(R, wantSingle, mr));
+        ops::narrowDoubleToSingleIf(Q, wantSingle, mr),
+        ops::narrowDoubleToSingleIf(R, wantSingle, mr));
 }
 
 Value qr_R_only(const Value &A, keel::Allocator *mr)
@@ -188,7 +188,7 @@ Value qr_R_only(const Value &A, keel::Allocator *mr)
     const bool wantSingle = (A.type() == ValueType::SINGLE);
     if (n == 0)
         return Value::matrix(m, 0, wantSingle ? ValueType::SINGLE : ValueType::DOUBLE, mr);
-    const Value Aw = detail::widenSingleToDouble(A, mr);
+    const Value Aw = ops::widenSingleToDouble(A, mr);
     if (Aw.isComplex()) {
         auto R = Value::complexMatrix(m, n, mr);
         (void)keel::linalg::qr_householder(
@@ -196,7 +196,7 @@ Value qr_R_only(const Value &A, keel::Allocator *mr)
             keel::MutMatRef<keel::c64>{},
             keel::MutMatRef<keel::c64>({R.complexDataMut(), m * n}, m, n),
             mr);
-        return detail::narrowDoubleToSingleIf(detail::narrow_if_real(R, mr), wantSingle, mr);
+        return ops::narrowDoubleToSingleIf(ops::narrowComplexIfReal(R, mr), wantSingle, mr);
     }
     auto R = Value::matrix(m, n, ValueType::DOUBLE, mr);
     (void)keel::linalg::qr_householder(
@@ -204,7 +204,7 @@ Value qr_R_only(const Value &A, keel::Allocator *mr)
         keel::MutMatRef<keel::f64>{},
         keel::MutMatRef<keel::f64>({R.doubleDataMut(), m * n}, m, n),
         mr);
-    return detail::narrowDoubleToSingleIf(R, wantSingle, mr);
+    return ops::narrowDoubleToSingleIf(R, wantSingle, mr);
 }
 
 keel::Tuple<Value, Value>
@@ -227,10 +227,10 @@ qr_pivoted(const Value &A, keel::Array<keel::usize> &perm,
         auto Q = Value::eye(m, ValueType::DOUBLE, mr);
         auto R = Value::matrix(m, 0, ValueType::DOUBLE, mr);
         return keel::make_tuple(
-            detail::narrowDoubleToSingleIf(Q, wantSingle, mr),
-            detail::narrowDoubleToSingleIf(R, wantSingle, mr));
+            ops::narrowDoubleToSingleIf(Q, wantSingle, mr),
+            ops::narrowDoubleToSingleIf(R, wantSingle, mr));
     }
-    const Value Aw = detail::widenSingleToDouble(A, mr);
+    const Value Aw = ops::widenSingleToDouble(A, mr);
     if (Aw.isComplex()) {
         auto Q = Value::complexMatrix(m, m, mr);
         auto R = Value::complexMatrix(m, n, mr);
@@ -241,8 +241,8 @@ qr_pivoted(const Value &A, keel::Array<keel::usize> &perm,
             keel::MutArrayRef<keel::usize>(perm.data(), n),
             mr);
         return keel::make_tuple(
-            detail::narrowDoubleToSingleIf(detail::narrow_if_real(Q, mr), wantSingle, mr),
-            detail::narrowDoubleToSingleIf(detail::narrow_if_real(R, mr), wantSingle, mr));
+            ops::narrowDoubleToSingleIf(ops::narrowComplexIfReal(Q, mr), wantSingle, mr),
+            ops::narrowDoubleToSingleIf(ops::narrowComplexIfReal(R, mr), wantSingle, mr));
     }
     auto Q = Value::matrix(m, m, ValueType::DOUBLE, mr);
     auto R = Value::matrix(m, n, ValueType::DOUBLE, mr);
@@ -253,8 +253,8 @@ qr_pivoted(const Value &A, keel::Array<keel::usize> &perm,
         keel::MutArrayRef<keel::usize>(perm.data(), n),
         mr);
     return keel::make_tuple(
-        detail::narrowDoubleToSingleIf(Q, wantSingle, mr),
-        detail::narrowDoubleToSingleIf(R, wantSingle, mr));
+        ops::narrowDoubleToSingleIf(Q, wantSingle, mr),
+        ops::narrowDoubleToSingleIf(R, wantSingle, mr));
 }
 
 keel::Tuple<Value, Value, Value>
@@ -270,12 +270,12 @@ svd_decompose(const Value &A, keel::Allocator *mr)
 
     if (m_in == 0 || n_in == 0) {
         return keel::make_tuple(
-            detail::narrowDoubleToSingleIf(detail::make_matrix<keel::f64>(m_in, m_in, mr), wantSingle, mr),
-            detail::narrowDoubleToSingleIf(detail::make_matrix<keel::f64>(m_in, n_in, mr), wantSingle, mr),
-            detail::narrowDoubleToSingleIf(detail::make_matrix<keel::f64>(n_in, n_in, mr), wantSingle, mr));
+            ops::narrowDoubleToSingleIf(detail::make_matrix<keel::f64>(m_in, m_in, mr), wantSingle, mr),
+            ops::narrowDoubleToSingleIf(detail::make_matrix<keel::f64>(m_in, n_in, mr), wantSingle, mr),
+            ops::narrowDoubleToSingleIf(detail::make_matrix<keel::f64>(n_in, n_in, mr), wantSingle, mr));
     }
 
-    const Value Aw = detail::widenSingleToDouble(A, mr);
+    const Value Aw = ops::widenSingleToDouble(A, mr);
     const keel::usize k = keel::min(m_in, n_in);
     keel::ArenaTemp scratch = keel::get_scratch(mr);
     keel::Array<keel::f64> sigma(k, 0.0, scratch.allocator());
@@ -291,9 +291,9 @@ svd_decompose(const Value &A, keel::Allocator *mr)
             mr);
         auto Sout = Value::fromDiagRect(sigma.as_ref(), m_in, n_in, mr);
         return keel::make_tuple(
-            detail::narrowDoubleToSingleIf(detail::narrow_if_real(Uout, mr), wantSingle, mr),
-            detail::narrowDoubleToSingleIf(Sout, wantSingle, mr),
-            detail::narrowDoubleToSingleIf(detail::narrow_if_real(Vout, mr), wantSingle, mr));
+            ops::narrowDoubleToSingleIf(ops::narrowComplexIfReal(Uout, mr), wantSingle, mr),
+            ops::narrowDoubleToSingleIf(Sout, wantSingle, mr),
+            ops::narrowDoubleToSingleIf(ops::narrowComplexIfReal(Vout, mr), wantSingle, mr));
     }
 
     auto Uout = Value::matrix(m_in, m_in, ValueType::DOUBLE, mr);
@@ -306,19 +306,19 @@ svd_decompose(const Value &A, keel::Allocator *mr)
         mr);
     auto Sout = Value::fromDiagRect(sigma.as_ref(), m_in, n_in, mr);
     return keel::make_tuple(
-        detail::narrowDoubleToSingleIf(Uout, wantSingle, mr),
-        detail::narrowDoubleToSingleIf(Sout, wantSingle, mr),
-        detail::narrowDoubleToSingleIf(Vout, wantSingle, mr));
+        ops::narrowDoubleToSingleIf(Uout, wantSingle, mr),
+        ops::narrowDoubleToSingleIf(Sout, wantSingle, mr),
+        ops::narrowDoubleToSingleIf(Vout, wantSingle, mr));
 }
 
 Value svd_values(const Value &A, keel::Allocator *mr)
 {
     argcheck::requireFloat(A, "svd", "A", 1);
     const bool wantSingle = (A.type() == ValueType::SINGLE);
-    auto [U, S, V] = svd_decompose(detail::widenSingleToDouble(A, mr), mr);
+    auto [U, S, V] = svd_decompose(ops::widenSingleToDouble(A, mr), mr);
     (void)U;
     (void)V;
-    return detail::narrowDoubleToSingleIf(S.diagCol(mr), wantSingle, mr);
+    return ops::narrowDoubleToSingleIf(S.diagCol(mr), wantSingle, mr);
 }
 
 } // namespace detail
@@ -333,7 +333,7 @@ void chol(const Value &a, const Value &opt1, const Value &opt2,
     bool lower = false;
     auto parseOpt = [&](const Value &o) {
         if (o.isUnset()) return;
-        if (!o.isChar() && !o.isString())
+        if (!o.isText())
             throw Error("chol: option must be 'lower' or 'upper'",
                         0, 0, "chol", "", "numkit:chol:BadOpt");
         keel::String s = o.toString();
@@ -363,7 +363,7 @@ void chol(const Value &a, const Value &opt1, const Value &opt2,
     }
 
     const bool wantSingle = (a.type() == ValueType::SINGLE);
-    const Value Aw = detail::widenSingleToDouble(a, mr);
+    const Value Aw = ops::widenSingleToDouble(a, mr);
 
     if (Aw.isComplex()) {
         Value R = Value::complexMatrix(n, n, mr);
@@ -383,7 +383,7 @@ void chol(const Value &a, const Value &opt1, const Value &opt2,
                     keel::MutMatRef<keel::c64>({subT.complexDataMut(), k * k}, k, k));
                 sub = keel::move(subT);
             }
-            outs[0] = detail::narrowDoubleToSingleIf(detail::narrow_if_real(sub, mr), wantSingle, mr);
+            outs[0] = ops::narrowDoubleToSingleIf(ops::narrowComplexIfReal(sub, mr), wantSingle, mr);
             outs[1] = Value::scalar(keel::as<keel::f64>(fail), mr);
             return;
         }
@@ -395,7 +395,7 @@ void chol(const Value &a, const Value &opt1, const Value &opt2,
             R = keel::move(Rt);
         }
         if (!outs.empty())
-            outs[0] = detail::narrowDoubleToSingleIf(detail::narrow_if_real(R, mr), wantSingle, mr);
+            outs[0] = ops::narrowDoubleToSingleIf(ops::narrowComplexIfReal(R, mr), wantSingle, mr);
         if (outs.size() >= 2u)
             outs[1] = Value::scalar(0.0, mr);
         return;
@@ -418,7 +418,7 @@ void chol(const Value &a, const Value &opt1, const Value &opt2,
                 keel::MutMatRef<keel::f64>({subT.doubleDataMut(), k * k}, k, k));
             sub = keel::move(subT);
         }
-        outs[0] = detail::narrowDoubleToSingleIf(sub, wantSingle, mr);
+        outs[0] = ops::narrowDoubleToSingleIf(sub, wantSingle, mr);
         outs[1] = Value::scalar(keel::as<keel::f64>(fail), mr);
         return;
     }
@@ -430,7 +430,7 @@ void chol(const Value &a, const Value &opt1, const Value &opt2,
         R = keel::move(Rt);
     }
     if (!outs.empty())
-        outs[0] = detail::narrowDoubleToSingleIf(R, wantSingle, mr);
+        outs[0] = ops::narrowDoubleToSingleIf(R, wantSingle, mr);
     if (outs.size() >= 2u)
         outs[1] = Value::scalar(0.0, mr);
 }
@@ -442,7 +442,7 @@ void lu(const Value &a, const Value &opt,
 {
     bool vectorP = false;
     if (!opt.isUnset()) {
-        if (opt.type() != ValueType::CHAR && !opt.isString())
+        if (!opt.isText())
             throw Error("lu: second argument must be the flag 'vector'",
                         0, 0, "lu", "", "numkit:lu:badArg");
         keel::String s = opt.toString();
@@ -474,7 +474,7 @@ void qr(const Value &a, const Value &opt1, const Value &opt2,
     bool vectorP = false;
     auto parseOpt = [&](const Value &o) {
         if (o.isUnset()) return;
-        if (o.type() == ValueType::CHAR || o.isString()) {
+        if (o.isText()) {
             keel::String s = o.toString();
             s.to_ascii_lower_in_place();
             if      (s == "econ")   econ = true;
@@ -535,7 +535,7 @@ void svd(const Value &a, const Value &opt,
 {
     bool econ = false;
     if (!opt.isUnset()) {
-        if (opt.type() == ValueType::CHAR || opt.isString()) {
+        if (opt.isText()) {
             keel::String s = opt.toString();
             s.to_ascii_lower_in_place();
             if (s == "econ") econ = true;

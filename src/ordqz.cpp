@@ -69,10 +69,10 @@ void ordqz_select(const Value &aa, const Value &bb, const Value &q, const Value 
         keel::MutMatRef<keel::c64>({Zout.complexDataMut(), n * n}, n, n),
         mr);
 
-    if (!outs.empty()) outs[0] = detail::narrowDoubleToSingleIf(detail::narrow_if_real(AAout, mr), wantSingle, mr);
-    if (outs.size() >= 2u) outs[1] = detail::narrowDoubleToSingleIf(detail::narrow_if_real(BBout, mr), wantSingle, mr);
-    if (outs.size() >= 3u) outs[2] = detail::narrowDoubleToSingleIf(detail::narrow_if_real(Qout, mr), wantSingle, mr);
-    if (outs.size() >= 4u) outs[3] = detail::narrowDoubleToSingleIf(detail::narrow_if_real(Zout, mr), wantSingle, mr);
+    if (!outs.empty()) outs[0] = ops::narrowDoubleToSingleIf(ops::narrowComplexIfReal(AAout, mr), wantSingle, mr);
+    if (outs.size() >= 2u) outs[1] = ops::narrowDoubleToSingleIf(ops::narrowComplexIfReal(BBout, mr), wantSingle, mr);
+    if (outs.size() >= 3u) outs[2] = ops::narrowDoubleToSingleIf(ops::narrowComplexIfReal(Qout, mr), wantSingle, mr);
+    if (outs.size() >= 4u) outs[3] = ops::narrowDoubleToSingleIf(ops::narrowComplexIfReal(Zout, mr), wantSingle, mr);
 }
 
 void ordqz_domain(const Value &aa, const Value &bb, const Value &q, const Value &z,
@@ -107,7 +107,7 @@ void ordqz_domain(const Value &aa, const Value &bb, const Value &q, const Value 
 void ordqz(const Value &aa, const Value &bb, const Value &q, const Value &z,
            const Value &clusters, keel::MutArrayRef<Value> outs, keel::Allocator *mr)
 {
-    if (clusters.isChar() || clusters.isString()) {
+    if (clusters.isText()) {
         ordqz_domain(aa, bb, q, z, clusters.toString(), outs, mr);
     } else {
         ordqz_select(aa, bb, q, z, clusters, outs, mr);

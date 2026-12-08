@@ -37,19 +37,12 @@ inline void require2DMatrix(const Value &A, keel::StringRef fn,
                 keel::format("numkit:{}:notMatrix", fn));
 }
 
-inline Value widenSingleToDouble(const Value &v, keel::Allocator *mr = nullptr)
+inline keel::f64 defaultRankTol(keel::usize m, keel::usize n, keel::f64 sigma_max, bool isSingle = false)
 {
-    return ops::widenSingleToDouble(v, mr);
-}
-
-inline Value narrowDoubleToSingle(const Value &v, keel::Allocator *mr = nullptr)
-{
-    return ops::narrowDoubleToSingle(v, mr);
-}
-
-inline Value narrowDoubleToSingleIf(const Value &v, bool wantSingle, keel::Allocator *mr = nullptr)
-{
-    return ops::narrowDoubleToSingleIf(v, wantSingle, mr);
+    const keel::f64 u = isSingle
+        ? keel::as<keel::f64>(keel::ulp(keel::as<keel::f32>(sigma_max)))
+        : keel::ulp(sigma_max);
+    return keel::as<keel::f64>(keel::max(m, n)) * u;
 }
 
 inline Value coerceToDoubleMatrix(const Value &A, keel::Allocator *mr)
@@ -61,11 +54,6 @@ inline Value coerceToDoubleMatrix(const Value &A, keel::Allocator *mr)
         || t == ValueType::CHAR || isIntegerType(t))
         return ops::toDoubleArray(A, mr);
     return A;
-}
-
-inline Value narrow_if_real(const Value &v, keel::Allocator *mr = nullptr)
-{
-    return ops::narrowComplexIfReal(v, mr);
 }
 
 template <typename T>

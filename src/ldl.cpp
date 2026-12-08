@@ -28,7 +28,7 @@ void ldl(const Value &a, const Value &opt1, const Value &opt2,
     bool p_as_vector = false;
     auto parseOpt = [&](const Value &o) {
         if (o.isUnset()) return;
-        if (!o.isChar() && !o.isString())
+        if (!o.isText())
             throw Error("ldl: optional args must be 'lower'/'upper'/'matrix'/'vector'",
                         0, 0, "ldl", "", "numkit:ldl:BadOpt");
         const keel::String s = o.toString();
@@ -44,9 +44,7 @@ void ldl(const Value &a, const Value &opt1, const Value &opt2,
     parseOpt(opt2);
 
     argcheck::requireFloat(a, "ldl", "A", 1);
-    if (a.dims().is3D())
-        throw Error("ldl: input must be 2D",
-                    0, 0, "ldl", "", "numkit:ldl:Not2D");
+    argcheck::require2DMatrix(a, "ldl", "A", 1, "Not2D");
     const keel::usize n = a.dims().rows();
     if (a.dims().cols() != n)
         throw Error("ldl: matrix must be square",
@@ -68,7 +66,7 @@ void ldl(const Value &a, const Value &opt1, const Value &opt2,
         return;
     }
 
-    const Value Aw = detail::widenSingleToDouble(a, mr);
+    const Value Aw = ops::widenSingleToDouble(a, mr);
     keel::ArenaTemp scratch = keel::get_scratch(mr);
     if (Aw.isComplex()) {
         const keel::c64 *ad = Aw.complexData();
@@ -129,9 +127,9 @@ void ldl(const Value &a, const Value &opt1, const Value &opt2,
     Value D = Value::fromDiag(D_buf.as_ref(), mr);
     Value P = p_as_vector
         ? Value::colonRange(1.0, keel::as<keel::f64>(n), mr)
-        : detail::narrowDoubleToSingleIf(Value::eye(n, ValueType::DOUBLE, mr), wantSingle, mr);
-    emit(detail::narrowDoubleToSingleIf(L, wantSingle, mr),
-         detail::narrowDoubleToSingleIf(D, wantSingle, mr),
+        : ops::narrowDoubleToSingleIf(Value::eye(n, ValueType::DOUBLE, mr), wantSingle, mr);
+    emit(ops::narrowDoubleToSingleIf(L, wantSingle, mr),
+         ops::narrowDoubleToSingleIf(D, wantSingle, mr),
          keel::move(P));
 }
 

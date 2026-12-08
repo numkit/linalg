@@ -19,13 +19,6 @@ namespace numkit::linalg {
 
 namespace {
 
-inline void requireMatrix(const Value &A, const char *who)
-{
-    if (A.dims().is3D() || A.dims().ndim() > 3)
-        throw Error(keel::format("{}: input must be 2D", who),
-                    0, 0, who, "", keel::format("numkit:{}:Not2D", who));
-}
-
 bool isbandedImpl(const Value &A, keel::i64 lower, keel::i64 upper)
 {
     keel::ArenaTemp scratch = keel::get_scratch(nullptr);
@@ -60,7 +53,7 @@ keel::Pair<keel::i64, keel::i64> bandwidthImpl(const Value &A)
 bool parseSkewOpt(const Value &v, const char *who)
 {
     if (v.isUnset()) return false;
-    if (!v.isChar() && !v.isString())
+    if (!v.isText())
         throw Error(keel::format_small<128>("{}: option must be 'skew' or 'nonskew'", who),
                     0, 0, who, "", keel::format_small<64>("numkit:{}:BadOpt", who));
     const keel::String s = v.toString();
@@ -141,10 +134,10 @@ void bandwidth(const Value &a, const Value &type_opt, keel::MutArrayRef<Value> o
 {
     constexpr argcheck::ClassMask kMask = argcheck::kFloat | argcheck::classMaskOf(argcheck::ClsLog);
     argcheck::require(a, "bandwidth", "A", 1, kMask);
-    requireMatrix(a, "bandwidth");
+    argcheck::require2DMatrix(a, "bandwidth", "A", 1, "Not2D");
     auto [lo, up] = bandwidthImpl(a);
     if (!type_opt.isUnset()) {
-        if (!type_opt.isChar() && !type_opt.isString())
+        if (!type_opt.isText())
             throw Error("bandwidth: option must be 'lower' or 'upper'",
                         0, 0, "bandwidth", "", "numkit:bandwidth:BadOpt");
         const keel::String which = type_opt.toString();

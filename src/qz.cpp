@@ -61,10 +61,10 @@ void qz(const Value &a, const Value &b, const Value &flag,
         throw Error("qz: QZ iteration failed to converge", 0, 0, "qz", "", "numkit:qz:noConverge");
     }
 
-    if (!outs.empty()) outs[0] = detail::narrowDoubleToSingleIf(detail::narrow_if_real(AA_out, mr), wantSingle, mr);
-    if (outs.size() >= 2u) outs[1] = detail::narrowDoubleToSingleIf(detail::narrow_if_real(BB_out, mr), wantSingle, mr);
-    if (outs.size() >= 3u) outs[2] = detail::narrowDoubleToSingleIf(detail::narrow_if_real(Q_out, mr), wantSingle, mr);
-    if (outs.size() >= 4u) outs[3] = detail::narrowDoubleToSingleIf(detail::narrow_if_real(Z_out, mr), wantSingle, mr);
+    if (!outs.empty()) outs[0] = ops::narrowDoubleToSingleIf(ops::narrowComplexIfReal(AA_out, mr), wantSingle, mr);
+    if (outs.size() >= 2u) outs[1] = ops::narrowDoubleToSingleIf(ops::narrowComplexIfReal(BB_out, mr), wantSingle, mr);
+    if (outs.size() >= 3u) outs[2] = ops::narrowDoubleToSingleIf(ops::narrowComplexIfReal(Q_out, mr), wantSingle, mr);
+    if (outs.size() >= 4u) outs[3] = ops::narrowDoubleToSingleIf(ops::narrowComplexIfReal(Z_out, mr), wantSingle, mr);
 }
 
 } // namespace numkit::linalg

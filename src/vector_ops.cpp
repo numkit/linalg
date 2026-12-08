@@ -117,7 +117,7 @@ Value cross_impl(const Value &a, const Value &b, keel::i32 dim, keel::Allocator 
                         0, 0, "cross", "", "numkit:cross:badSize");
         return crossCore(a, b, crossDim, mr);
     }
-    if (da.is3D() || db.is3D())
+    if (da.ndim() > 2 || db.ndim() > 2)
         throw Error("cross: the dim argument supports 2-D inputs only",
                     0, 0, "cross", "", "numkit:cross:rank");
     if (dim != 1 && dim != 2)
@@ -138,7 +138,7 @@ Value dot_impl(const Value &a, const Value &b, keel::i32 dim, keel::Allocator *m
                         0, 0, "dot", "", "numkit:dot:lengthMismatch");
         const auto &da = a.dims();
         const keel::usize H = da.rows(), W = da.cols();
-        const bool isVector = (!da.is3D()) && (H == 1 || W == 1);
+        const bool isVector = da.isVector();
 
         if (a.type() == ValueType::COMPLEX || b.type() == ValueType::COMPLEX) {
             keel::ArenaTemp scratch = keel::get_scratch(mr);
@@ -170,7 +170,7 @@ Value dot_impl(const Value &a, const Value &b, keel::i32 dim, keel::Allocator *m
         || a.dims().cols() != b.dims().cols())
         throw Error("dot: A and B must be the same size",
                     0, 0, "dot", "", "numkit:dot:lengthMismatch");
-    if (a.dims().is3D() || b.dims().is3D())
+    if (a.dims().ndim() > 2 || b.dims().ndim() > 2)
         throw Error("dot: the dim argument supports 2-D inputs only",
                     0, 0, "dot", "", "numkit:dot:rank");
 

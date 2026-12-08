@@ -41,8 +41,8 @@ qrinsert_col(const Value &Q, const Value &R, keel::usize k_1based, const Value &
 
     const bool wantSingle = (Q.type() == ValueType::SINGLE || R.type() == ValueType::SINGLE
                              || x.type() == ValueType::SINGLE);
-    const Value Qw = detail::widenSingleToDouble(Q, mr);
-    const Value Rw = detail::widenSingleToDouble(R, mr);
+    const Value Qw = ops::widenSingleToDouble(Q, mr);
+    const Value Rw = ops::widenSingleToDouble(R, mr);
 
     keel::ArenaTemp scratch = keel::get_scratch(mr);
     const keel::ArrayRef<keel::f64> xb = x.viewDouble(scratch);
@@ -60,8 +60,8 @@ qrinsert_col(const Value &Q, const Value &R, keel::usize k_1based, const Value &
             mr);
     }
     return keel::make_tuple(
-        detail::narrowDoubleToSingleIf(Q1, wantSingle, mr),
-        detail::narrowDoubleToSingleIf(R1, wantSingle, mr));
+        ops::narrowDoubleToSingleIf(Q1, wantSingle, mr),
+        ops::narrowDoubleToSingleIf(R1, wantSingle, mr));
 }
 
 keel::Tuple<Value, Value>
@@ -86,8 +86,8 @@ qrinsert_row(const Value &Q, const Value &R, keel::usize k_1based, const Value &
 
     const bool wantSingle = (Q.type() == ValueType::SINGLE || R.type() == ValueType::SINGLE
                              || x.type() == ValueType::SINGLE);
-    const Value Qw = detail::widenSingleToDouble(Q, mr);
-    const Value Rw = detail::widenSingleToDouble(R, mr);
+    const Value Qw = ops::widenSingleToDouble(Q, mr);
+    const Value Rw = ops::widenSingleToDouble(R, mr);
 
     keel::ArenaTemp scratch = keel::get_scratch(mr);
     const keel::ArrayRef<keel::f64> xb = x.viewDouble(scratch);
@@ -102,8 +102,8 @@ qrinsert_row(const Value &Q, const Value &R, keel::usize k_1based, const Value &
         keel::MutMatRef<keel::f64>({Q1.doubleDataMut(), (m + 1) * (m + 1)}, m + 1, m + 1),
         (n > 0) ? keel::MutMatRef<keel::f64>({R1.doubleDataMut(), (m + 1) * n}, m + 1, n) : keel::MutMatRef<keel::f64>{});
     return keel::make_tuple(
-        detail::narrowDoubleToSingleIf(Q1, wantSingle, mr),
-        detail::narrowDoubleToSingleIf(R1, wantSingle, mr));
+        ops::narrowDoubleToSingleIf(Q1, wantSingle, mr),
+        ops::narrowDoubleToSingleIf(R1, wantSingle, mr));
 }
 
 keel::Tuple<Value, Value>
@@ -127,8 +127,8 @@ qrdelete_col(const Value &Q, const Value &R, keel::usize k_1based,
                     0, 0, "qrdelete", "", "numkit:qrdelete:badK");
 
     const bool wantSingle = (Q.type() == ValueType::SINGLE || R.type() == ValueType::SINGLE);
-    const Value Qw = detail::widenSingleToDouble(Q, mr);
-    const Value Rw = detail::widenSingleToDouble(R, mr);
+    const Value Qw = ops::widenSingleToDouble(Q, mr);
+    const Value Rw = ops::widenSingleToDouble(R, mr);
 
     auto Q1 = Value::matrix(m, m, ValueType::DOUBLE, mr);
     auto R1 = Value::matrix(m, n - 1, ValueType::DOUBLE, mr);
@@ -143,8 +143,8 @@ qrdelete_col(const Value &Q, const Value &R, keel::usize k_1based,
         keel::copy_n(Qw.doubleData(), m * m, Q1.doubleDataMut());
     }
     return keel::make_tuple(
-        detail::narrowDoubleToSingleIf(Q1, wantSingle, mr),
-        detail::narrowDoubleToSingleIf(R1, wantSingle, mr));
+        ops::narrowDoubleToSingleIf(Q1, wantSingle, mr),
+        ops::narrowDoubleToSingleIf(R1, wantSingle, mr));
 }
 
 keel::Tuple<Value, Value>
@@ -168,8 +168,8 @@ qrdelete_row(const Value &Q, const Value &R, keel::usize k_1based,
                     0, 0, "qrdelete", "", "numkit:qrdelete:badK");
 
     const bool wantSingle = (Q.type() == ValueType::SINGLE || R.type() == ValueType::SINGLE);
-    const Value Qw = detail::widenSingleToDouble(Q, mr);
-    const Value Rw = detail::widenSingleToDouble(R, mr);
+    const Value Qw = ops::widenSingleToDouble(Q, mr);
+    const Value Rw = ops::widenSingleToDouble(R, mr);
 
     auto Q1 = Value::matrix(m - 1, m - 1, ValueType::DOUBLE, mr);
     auto R1 = Value::matrix(m - 1, n, ValueType::DOUBLE, mr);
@@ -183,8 +183,8 @@ qrdelete_row(const Value &Q, const Value &R, keel::usize k_1based,
             mr);
     }
     return keel::make_tuple(
-        detail::narrowDoubleToSingleIf(Q1, wantSingle, mr),
-        detail::narrowDoubleToSingleIf(R1, wantSingle, mr));
+        ops::narrowDoubleToSingleIf(Q1, wantSingle, mr),
+        ops::narrowDoubleToSingleIf(R1, wantSingle, mr));
 }
 
 } // anonymous namespace
@@ -208,8 +208,8 @@ void qrupdate(const Value &q, const Value &r, const Value &u, const Value &v,
 
     const bool wantSingle = (q.type() == ValueType::SINGLE || r.type() == ValueType::SINGLE
                              || u.type() == ValueType::SINGLE || v.type() == ValueType::SINGLE);
-    const Value Qw = detail::widenSingleToDouble(q, mr);
-    const Value Rw = detail::widenSingleToDouble(r, mr);
+    const Value Qw = ops::widenSingleToDouble(q, mr);
+    const Value Rw = ops::widenSingleToDouble(r, mr);
 
     auto Q1 = Value::matrix(m, m, ValueType::DOUBLE, mr);
     auto R1 = Value::matrix(m, n, ValueType::DOUBLE, mr);
@@ -228,8 +228,8 @@ void qrupdate(const Value &q, const Value &r, const Value &u, const Value &v,
             keel::MutMatRef<keel::f64>({R1.doubleDataMut(), m * n}, m, n),
             mr);
     }
-    if (!outs.empty()) outs[0] = detail::narrowDoubleToSingleIf(Q1, wantSingle, mr);
-    if (outs.size() >= 2u) outs[1] = detail::narrowDoubleToSingleIf(R1, wantSingle, mr);
+    if (!outs.empty()) outs[0] = ops::narrowDoubleToSingleIf(Q1, wantSingle, mr);
+    if (outs.size() >= 2u) outs[1] = ops::narrowDoubleToSingleIf(R1, wantSingle, mr);
 }
 
 void qrinsert(const Value &q, const Value &r, const Value &j, const Value &x,
@@ -237,7 +237,7 @@ void qrinsert(const Value &q, const Value &r, const Value &j, const Value &x,
 {
     bool isRow = false;
     if (!orient.isUnset()) {
-        if (!orient.isChar() && !orient.isString())
+        if (!orient.isText())
             throw Error("qrinsert: orient must be 'col' or 'row'",
                         0, 0, "qrinsert", "", "numkit:qrinsert:badOrient");
         const keel::String oStr = orient.toString();
@@ -262,7 +262,7 @@ void qrdelete(const Value &q, const Value &r, const Value &j, const Value &orien
 {
     bool isRow = false;
     if (!orient.isUnset()) {
-        if (!orient.isChar() && !orient.isString())
+        if (!orient.isText())
             throw Error("qrdelete: orient must be 'col' or 'row'",
                         0, 0, "qrdelete", "", "numkit:qrdelete:badOrient");
         const keel::String oStr = orient.toString();
@@ -286,7 +286,7 @@ Value cholupdate(const Value &r, const Value &x, const Value &sign, keel::Alloca
 {
     keel::i32 sgn = 1;
     if (!sign.isUnset()) {
-        if (sign.isChar() || sign.isString()) {
+        if (sign.isText()) {
             const keel::String s = sign.toString();
             if      (s == "+") sgn = 1;
             else if (s == "-") sgn = -1;
@@ -313,7 +313,7 @@ Value cholupdate(const Value &r, const Value &x, const Value &sign, keel::Alloca
     if (n == 0)
         return Value::matrix(0, 0, wantSingle ? ValueType::SINGLE : ValueType::DOUBLE, mr);
 
-    const Value Rw = detail::widenSingleToDouble(r, mr);
+    const Value Rw = ops::widenSingleToDouble(r, mr);
     auto out = Value::matrix(n, n, ValueType::DOUBLE, mr);
     keel::copy(Rw.doubleData(), Rw.doubleData() + n * n, out.doubleDataMut());
 
@@ -328,7 +328,7 @@ Value cholupdate(const Value &r, const Value &x, const Value &sign, keel::Alloca
         throw Error("cholupdate: downdate would break positive-definiteness",
                     0, 0, "cholupdate", "", "numkit:cholupdate:downdateFailed");
     }
-    return detail::narrowDoubleToSingleIf(out, wantSingle, mr);
+    return ops::narrowDoubleToSingleIf(out, wantSingle, mr);
 }
 
 } // namespace numkit::linalg
