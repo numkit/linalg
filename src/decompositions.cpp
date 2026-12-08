@@ -13,7 +13,6 @@
 #include <keel/string.h>
 #include <keel/tuple.h>
 #include <numkit/linalg.hpp>
-#include <numkit/ops/blas.hpp>
 #include <numkit/ops/la_solve.hpp>
 
 #include "linalg_internal.hpp"
