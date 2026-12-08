@@ -10,7 +10,6 @@
 #include <keel/memory.h>
 #include <keel/string.h>
 #include <numkit/linalg.hpp>
-#include <numkit/ops/la_solve.hpp>
 
 #include "linalg_internal.hpp"
 #include <numkit/value/argcheck.hpp>
@@ -99,7 +98,8 @@ Value linsolve(const Value &a, const Value &b, const Value &opts, keel::Allocato
         keel::Array<keel::c64> B_buf = Bw.toComplexArray(scratch.allocator());
 
         Value out = Value::complexMatrix(n, nrhs, mr);
-        if (!numkit::ops::la_solve(A_buf.data(), m, n, B_buf.data(), nrhs, out.complexDataMut(), mr)) {
+        if (!keel::linalg::lapack::la_solve(m, n, nrhs, A_buf.data(), m, B_buf.data(), m,
+                                            out.complexDataMut(), n, mr)) {
             throw Error("linsolve: A is singular or rank-deficient",
                         0, 0, "linsolve", "", "numkit:linsolve:singular");
         }
@@ -108,8 +108,8 @@ Value linsolve(const Value &a, const Value &b, const Value &opts, keel::Allocato
 
     keel::ArenaTemp scratch = keel::get_scratch(mr);
     auto out = Value::matrix(n, nrhs, ValueType::DOUBLE, mr);
-    if (!numkit::ops::la_solve(Aw.doubleData(), m, n, Bw.doubleData(), nrhs,
-                               out.doubleDataMut(), scratch.allocator()))
+    if (!keel::linalg::lapack::la_solve(m, n, nrhs, Aw.doubleData(), m, Bw.doubleData(), m,
+                                        out.doubleDataMut(), n, scratch.allocator()))
         throw Error("linsolve: A is singular or rank-deficient",
                     0, 0, "linsolve", "", "numkit:linsolve:singular");
     return ops::narrowDoubleToSingleIf(out, wantSingle, mr);

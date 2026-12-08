@@ -11,7 +11,6 @@
 #include <keel/memory.h>
 #include <keel/string.h>
 #include <numkit/linalg.hpp>
-#include <numkit/ops/la_solve.hpp>
 
 #include "linalg_internal.hpp"
 #include <numkit/value/argcheck.hpp>
@@ -148,7 +147,8 @@ Value inv(const Value &a, keel::Allocator *mr)
         const keel::c64 *iPtr = (n == 1u) ? nullptr : I_val.complexData();
         const keel::c64 oneC(1.0, 0.0);
         Value out = Value::complexMatrix(n, n, mr);
-        if (!numkit::ops::la_solve(a.complexData(), n, n, iPtr ? iPtr : &oneC, n, out.complexDataMut(), mr)) {
+        if (!keel::linalg::lapack::la_solve(n, n, n, a.complexData(), n, iPtr ? iPtr : &oneC, n,
+                                            out.complexDataMut(), n, mr)) {
             const keel::f64 inf = keel::Limits<keel::f64>::infinity();
             keel::fill_n(out.complexDataMut(), n * n, keel::c64(inf, 0.0));
         }
@@ -163,7 +163,8 @@ Value inv(const Value &a, keel::Allocator *mr)
     const keel::f64 *iPtr = (n == 1u) ? &oneD : I_val.doubleData();
 
     Value out = Value::matrix(n, n, ValueType::DOUBLE, mr);
-    if (!numkit::ops::la_solve(Aw.doubleData(), n, n, iPtr, n, out.doubleDataMut(), mr)) {
+    if (!keel::linalg::lapack::la_solve(n, n, n, Aw.doubleData(), n, iPtr, n,
+                                        out.doubleDataMut(), n, mr)) {
         const keel::f64 inf = keel::Limits<keel::f64>::infinity();
         keel::fill(out.doubleDataMut(), out.doubleDataMut() + n * n, inf);
     }
@@ -211,7 +212,7 @@ Value det(const Value &a, keel::Allocator *mr)
     if (a.isComplex()) {
         keel::Array<keel::c64> A_buf = a.toComplexArray(scratch.allocator());
         keel::Array<keel::i32> piv(n, scratch.allocator());
-        if (!numkit::ops::lu_factor_inplace(A_buf.data(), n, piv.data(), n, n))
+        if (!keel::linalg::lapack::lu_factor(n, n, A_buf.data(), n, piv.data()))
             return Value::scalar(0.0, mr);
         const keel::c64 prod = keel::linalg::det_from_lu(
             keel::MatRef<keel::c64>({A_buf.data(), n * n}, n, n), piv.as_ref());
@@ -221,7 +222,7 @@ Value det(const Value &a, keel::Allocator *mr)
     Value Aw = ops::widenSingleToDouble(a, mr);
     keel::Array<keel::f64> A_buf = Aw.toDoubleArray(scratch.allocator());
     keel::Array<keel::i32> piv(n, scratch.allocator());
-    if (!numkit::ops::lu_factor_inplace(A_buf.data(), n, piv.data(), n, n))
+    if (!keel::linalg::lapack::lu_factor(n, n, A_buf.data(), n, piv.data()))
         return ops::narrowDoubleToSingleIf(Value::scalar(0.0, mr), wantSingle, mr);
 
     const keel::f64 prod = keel::linalg::det_from_lu(

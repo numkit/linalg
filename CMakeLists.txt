@@ -80,7 +80,6 @@ target_link_libraries(numkit_linalg
 
 if(NUMKIT_WITH_SIMD)
     target_compile_definitions(numkit_linalg PUBLIC NUMKIT_WITH_SIMD=1)
-    target_link_libraries(numkit_linalg PRIVATE hwy hwy_contrib)
 endif()
 
 if(MSVC)
@@ -106,9 +105,6 @@ if(NUMKIT_LINALG_BUILD_TESTS AND NUMKIT_BUILD_TESTS)
 
     add_executable(numkit_linalg_test tests/cpp_api_test.cpp)
     target_link_libraries(numkit_linalg_test PRIVATE numkit_linalg numkit_sys GTest::gtest_main)
-    if(NUMKIT_WITH_SIMD)
-        target_link_libraries(numkit_linalg_test PRIVATE hwy hwy_contrib)
-    endif()
     if(MSVC)
         target_compile_options(numkit_linalg_test PRIVATE /W4 /MP /bigobj)
     endif()
