@@ -14,7 +14,7 @@
 #include <keel/tuple.h>
 
 #include <numkit/linalg.hpp>
-#include <numkit/ops/coercions.hpp>
+#include <numkit/sys/coercions.hpp>
 #include <numkit/value/argcheck.hpp>
 #include <numkit/value/error.hpp>
 #include <numkit/value/value.hpp>
@@ -28,6 +28,65 @@ inline keel::f64 defaultRankTol(keel::usize m, keel::usize n, keel::f64 sigma_ma
         ? keel::as<keel::f64>(keel::ulp(keel::as<keel::f32>(sigma_max)))
         : keel::ulp(sigma_max);
     return keel::as<keel::f64>(keel::max(m, n)) * u;
+}
+
+/// Validate `2 + tail.size()` square float matrices of matching `n x n` dimensions,
+/// packing them contiguously into `cpxPacked` (if any is complex) or `realPacked`.
+inline void packSquareMatrixSequence(const Value &a0, const Value &a1,
+                                     keel::ArrayRef<Value> tail, keel::StringRef fn,
+                                     keel::usize &nOut, keel::usize &countOut,
+                                     bool &anySingleOut, bool &anyComplexOut,
+                                     keel::Array<keel::f64> &realPacked,
+                                     keel::Array<keel::c64> &cpxPacked)
+{
+    countOut = 2u + tail.size();
+    anySingleOut = false;
+    anyComplexOut = false;
+
+    auto getMat = [&](keel::usize idx) -> const Value & {
+        if (idx == 0u) return a0;
+        if (idx == 1u) return a1;
+        return tail[idx - 2u];
+    };
+
+    for (keel::usize i = 0u; i < countOut; ++i) {
+        const Value &m = getMat(i);
+        argcheck::requireFloat(m, fn, "A", keel::as<keel::i32>(i + 1u));
+        if (m.dims().ndim() != 2)
+            throw Error(keel::format("{}: coefficient matrices must be 2D square", fn),
+                        0, 0, fn, "", keel::format("numkit:{}:notMatrix", fn));
+        if (m.type() == ValueType::SINGLE || (m.isComplex() && m.isSingleComplex()))
+            anySingleOut = true;
+        if (m.isComplex()) anyComplexOut = true;
+    }
+
+    nOut = keel::as<keel::usize>(a0.dims().dim(0));
+    if (nOut != keel::as<keel::usize>(a0.dims().dim(1)))
+        throw Error(keel::format("{}: coefficient matrices must be square", fn),
+                    0, 0, fn, "", keel::format("numkit:{}:notSquare", fn));
+    for (keel::usize i = 1u; i < countOut; ++i) {
+        const Value &m = getMat(i);
+        if (keel::as<keel::usize>(m.dims().dim(0)) != nOut
+            || keel::as<keel::usize>(m.dims().dim(1)) != nOut) {
+            throw Error(keel::format("{}: all coefficient matrices must be n x n with matching n", fn),
+                        0, 0, fn, "", keel::format("numkit:{}:shapeMismatch", fn));
+        }
+    }
+
+    const keel::usize nn = nOut * nOut;
+    if (anyComplexOut) {
+        cpxPacked.resize(countOut * nn);
+        if (nn > 0u) {
+            for (keel::usize i = 0u; i < countOut; ++i)
+                getMat(i).copyAsComplex({cpxPacked.data() + i * nn, nn});
+        }
+    } else {
+        realPacked.resize(countOut * nn);
+        if (nn > 0u) {
+            for (keel::usize i = 0u; i < countOut; ++i)
+                getMat(i).copyAsDouble({realPacked.data() + i * nn, nn});
+        }
+    }
 }
 
 // ── Internal typed kernels shared across src/*.cpp ───────────────────────────

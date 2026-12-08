@@ -35,8 +35,8 @@ Value lsqminnorm_impl(const Value &A, const Value &B, bool have_tol, keel::f64 t
                     0, 0, "lsqminnorm", "", "numkit:lsqminnorm:DimMismatch");
 
     const bool wantSingle = A.type() == ValueType::SINGLE || B.type() == ValueType::SINGLE;
-    Value Ap = ops::widenSingleToDouble(detail::pinv_impl(A, have_tol ? tol_user : -1.0, mr), mr);
-    Value Bw = ops::widenSingleToDouble(B, mr);
+    Value Ap = sys::widenSingleToDouble(detail::pinv_impl(A, have_tol ? tol_user : -1.0, mr), mr);
+    Value Bw = sys::widenSingleToDouble(B, mr);
     const keel::usize N = Ap.dims().rows();
     const keel::usize nrhs = Bw.dims().cols();
     if (Ap.isComplex() || Bw.isComplex()) {
@@ -52,7 +52,7 @@ Value lsqminnorm_impl(const Value &A, const Value &B, bool have_tol, keel::f64 t
                 apc.data(), N, bwc.data(), M,
                 keel::c64(0.0, 0.0), out.complexDataMut(), N);
         }
-        return ops::narrowDoubleToSingleIf(ops::narrowComplexIfReal(out, mr), wantSingle, mr);
+        return sys::narrowDoubleToSingleIf(sys::narrowComplexIfReal(out, mr), wantSingle, mr);
     }
     Value out = Value::matrix(N, nrhs, ValueType::DOUBLE, mr);
     if (N > 0 && M > 0 && nrhs > 0) {
@@ -63,7 +63,7 @@ Value lsqminnorm_impl(const Value &A, const Value &B, bool have_tol, keel::f64 t
             Ap.doubleData(), N, Bw.doubleData(), M,
             0.0, out.doubleDataMut(), N);
     }
-    return ops::narrowDoubleToSingleIf(out, wantSingle, mr);
+    return sys::narrowDoubleToSingleIf(out, wantSingle, mr);
 }
 
 } // namespace detail
@@ -85,8 +85,8 @@ Value linsolve(const Value &a, const Value &b, const Value &opts, keel::Allocato
                     0, 0, "linsolve", "", "numkit:linsolve:badDims");
 
     const bool wantSingle = a.type() == ValueType::SINGLE || b.type() == ValueType::SINGLE;
-    Value Aw = ops::widenSingleToDouble(a, mr);
-    Value Bw = ops::widenSingleToDouble(b, mr);
+    Value Aw = sys::widenSingleToDouble(a, mr);
+    Value Bw = sys::widenSingleToDouble(b, mr);
 
     if (Aw.isComplex() || Bw.isComplex()) {
         if (m < n) {
@@ -103,7 +103,7 @@ Value linsolve(const Value &a, const Value &b, const Value &opts, keel::Allocato
             throw Error("linsolve: A is singular or rank-deficient",
                         0, 0, "linsolve", "", "numkit:linsolve:singular");
         }
-        return ops::narrowDoubleToSingleIf(ops::narrowComplexIfReal(out, mr), wantSingle, mr);
+        return sys::narrowDoubleToSingleIf(sys::narrowComplexIfReal(out, mr), wantSingle, mr);
     }
 
     keel::ArenaTemp scratch = keel::get_scratch(mr);
@@ -112,7 +112,7 @@ Value linsolve(const Value &a, const Value &b, const Value &opts, keel::Allocato
                                         out.doubleDataMut(), n, scratch.allocator()))
         throw Error("linsolve: A is singular or rank-deficient",
                     0, 0, "linsolve", "", "numkit:linsolve:singular");
-    return ops::narrowDoubleToSingleIf(out, wantSingle, mr);
+    return sys::narrowDoubleToSingleIf(out, wantSingle, mr);
 }
 
 Value lsqminnorm(const Value &a, const Value &b, const Value &tol, keel::Allocator *mr)
@@ -139,7 +139,7 @@ void lsqnonneg(const Value &c, const Value &d, const Value &opts,
                     0, 0, "lsqnonneg", "", "numkit:lsqnonneg:DimMismatch");
 
     const bool wantSingle = c.type() == ValueType::SINGLE || d.type() == ValueType::SINGLE;
-    Value Cw = ops::widenSingleToDouble(c, mr);
+    Value Cw = sys::widenSingleToDouble(c, mr);
 
     keel::ArenaTemp scratch = keel::get_scratch(mr);
     const auto db = d.viewDouble(scratch);
@@ -163,9 +163,9 @@ void lsqnonneg(const Value &c, const Value &d, const Value &opts,
                  mr).value_or(keel::linalg::NnlsStats{});
     }
 
-    if (!outs.empty()) outs[0] = ops::narrowDoubleToSingleIf(x, wantSingle, mr);
-    if (outs.size() >= 2u) outs[1] = ops::narrowDoubleToSingleIf(Value::scalar(st.resnorm, mr), wantSingle, mr);
-    if (outs.size() >= 3u) outs[2] = ops::narrowDoubleToSingleIf(residual, wantSingle, mr);
+    if (!outs.empty()) outs[0] = sys::narrowDoubleToSingleIf(x, wantSingle, mr);
+    if (outs.size() >= 2u) outs[1] = sys::narrowDoubleToSingleIf(Value::scalar(st.resnorm, mr), wantSingle, mr);
+    if (outs.size() >= 3u) outs[2] = sys::narrowDoubleToSingleIf(residual, wantSingle, mr);
     if (outs.size() >= 4u) outs[3] = Value::scalar(1.0, mr);
     if (outs.size() >= 5u) {
         Value out_struct = Value::structure(mr);

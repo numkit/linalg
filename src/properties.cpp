@@ -34,17 +34,17 @@ Value cond_2norm(const Value &A, keel::Allocator *mr)
 {
     argcheck::requireFloat(A, "cond", "A", 1);
     const bool wantSingle = A.type() == ValueType::SINGLE;
-    Value Aw = ops::widenSingleToDouble(A, mr);
+    Value Aw = sys::widenSingleToDouble(A, mr);
     auto sv = detail::svd_values(Aw, mr);
     const keel::usize k = sv.numel();
     if (k == 0)
-        return ops::narrowDoubleToSingleIf(Value::scalar(keel::Limits<keel::f64>::quiet_nan(), mr), wantSingle, mr);
+        return sys::narrowDoubleToSingleIf(Value::scalar(keel::Limits<keel::f64>::quiet_nan(), mr), wantSingle, mr);
     const keel::f64 *s = sv.doubleData();
     const keel::f64 sigma_max = s[0];
     const keel::f64 sigma_min = s[k - 1];
     if (sigma_min <= 0.0)
-        return ops::narrowDoubleToSingleIf(Value::scalar(keel::Limits<keel::f64>::infinity(), mr), wantSingle, mr);
-    return ops::narrowDoubleToSingleIf(Value::scalar(sigma_max / sigma_min, mr), wantSingle, mr);
+        return sys::narrowDoubleToSingleIf(Value::scalar(keel::Limits<keel::f64>::infinity(), mr), wantSingle, mr);
+    return sys::narrowDoubleToSingleIf(Value::scalar(sigma_max / sigma_min, mr), wantSingle, mr);
 }
 
 Value cond_pnorm(const Value &A, keel::i32 p_kind, keel::Allocator *mr)
@@ -62,7 +62,7 @@ Value cond_pnorm(const Value &A, keel::i32 p_kind, keel::Allocator *mr)
                     0, 0, "cond", "", "numkit:cond:notSquare");
     const bool wantSingle = A.type() == ValueType::SINGLE;
     if (m == 0)
-        return ops::narrowDoubleToSingleIf(Value::scalar(0.0, mr), wantSingle, mr);
+        return sys::narrowDoubleToSingleIf(Value::scalar(0.0, mr), wantSingle, mr);
 
     auto norm_for_kind = [&](const Value &X) -> keel::f64 {
         switch (p_kind) {
@@ -77,18 +77,18 @@ Value cond_pnorm(const Value &A, keel::i32 p_kind, keel::Allocator *mr)
 
     const keel::f64 an = norm_for_kind(A);
     if (an == 0.0)
-        return ops::narrowDoubleToSingleIf(Value::scalar(keel::Limits<keel::f64>::infinity(), mr), wantSingle, mr);
+        return sys::narrowDoubleToSingleIf(Value::scalar(keel::Limits<keel::f64>::infinity(), mr), wantSingle, mr);
 
     Value Ainv;
     try {
         Ainv = inv(A, mr);
     } catch (...) {
-        return ops::narrowDoubleToSingleIf(Value::scalar(keel::Limits<keel::f64>::infinity(), mr), wantSingle, mr);
+        return sys::narrowDoubleToSingleIf(Value::scalar(keel::Limits<keel::f64>::infinity(), mr), wantSingle, mr);
     }
     const keel::f64 in = norm_for_kind(Ainv);
     if (!keel::is_finite(in))
-        return ops::narrowDoubleToSingleIf(Value::scalar(keel::Limits<keel::f64>::infinity(), mr), wantSingle, mr);
-    return ops::narrowDoubleToSingleIf(Value::scalar(an * in, mr), wantSingle, mr);
+        return sys::narrowDoubleToSingleIf(Value::scalar(keel::Limits<keel::f64>::infinity(), mr), wantSingle, mr);
+    return sys::narrowDoubleToSingleIf(Value::scalar(an * in, mr), wantSingle, mr);
 }
 
 Value condeig_vector(const Value &A, keel::Allocator *mr)
@@ -106,12 +106,12 @@ Value condeig_vector(const Value &A, keel::Allocator *mr)
     if (n == 0)
         return Value::matrix(0, 1, wantSingle ? ValueType::SINGLE : ValueType::DOUBLE, mr);
 
-    Value Aw = ops::widenSingleToDouble(A, mr);
+    Value Aw = sys::widenSingleToDouble(A, mr);
 
     if (!Aw.isComplex() && keel::linalg::is_symmetric_approx({{Aw.doubleData(), n * n}, n, n}, 1e-10)) {
         auto out = Value::matrix(n, 1, ValueType::DOUBLE, mr);
         keel::fill_n(out.doubleDataMut(), n, 1.0);
-        return ops::narrowDoubleToSingleIf(out, wantSingle, mr);
+        return sys::narrowDoubleToSingleIf(out, wantSingle, mr);
     }
 
     auto [V, D] = detail::eig_general_VD(Aw, mr);
@@ -122,7 +122,7 @@ Value condeig_vector(const Value &A, keel::Allocator *mr)
     if (!err.is_ok())
         throw Error("condeig: right eigenvector matrix is singular",
                     0, 0, "condeig", "", "numkit:condeig:singular");
-    return ops::narrowDoubleToSingleIf(out, wantSingle, mr);
+    return sys::narrowDoubleToSingleIf(out, wantSingle, mr);
 }
 
 } // anonymous namespace
@@ -152,11 +152,11 @@ Value inv(const Value &a, keel::Allocator *mr)
             const keel::f64 inf = keel::Limits<keel::f64>::infinity();
             keel::fill_n(out.complexDataMut(), n * n, keel::c64(inf, 0.0));
         }
-        return ops::narrowComplexIfReal(out, mr);
+        return sys::narrowComplexIfReal(out, mr);
     }
 
     const bool wantSingle = a.type() == ValueType::SINGLE;
-    Value Aw = ops::widenSingleToDouble(a, mr);
+    Value Aw = sys::widenSingleToDouble(a, mr);
 
     Value I_val = Value::eye(n, ValueType::DOUBLE, scratch.allocator());
     const keel::f64 oneD = 1.0;
@@ -168,7 +168,7 @@ Value inv(const Value &a, keel::Allocator *mr)
         const keel::f64 inf = keel::Limits<keel::f64>::infinity();
         keel::fill(out.doubleDataMut(), out.doubleDataMut() + n * n, inf);
     }
-    return ops::narrowDoubleToSingleIf(out, wantSingle, mr);
+    return sys::narrowDoubleToSingleIf(out, wantSingle, mr);
 }
 
 Value trace(const Value &a, keel::Allocator *mr)
@@ -190,7 +190,7 @@ Value trace(const Value &a, keel::Allocator *mr)
         return numkit::narrowComplex(Value::complexScalar(s, mr), mr);
     }
     const keel::f64 s = keel::linalg::matrix_trace(a.viewMatDouble(scratch));
-    return ops::narrowDoubleToSingleIf(Value::scalar(s, mr), t == ValueType::SINGLE, mr);
+    return sys::narrowDoubleToSingleIf(Value::scalar(s, mr), t == ValueType::SINGLE, mr);
 }
 
 Value det(const Value &a, keel::Allocator *mr)
@@ -206,7 +206,7 @@ Value det(const Value &a, keel::Allocator *mr)
                     0, 0, "det", "", "numkit:det:notSquare");
     const bool wantSingle = a.type() == ValueType::SINGLE;
     if (m == 0)
-        return ops::narrowDoubleToSingleIf(Value::scalar(1.0, mr), wantSingle, mr);
+        return sys::narrowDoubleToSingleIf(Value::scalar(1.0, mr), wantSingle, mr);
 
     keel::ArenaTemp scratch = keel::get_scratch(mr);
     if (a.isComplex()) {
@@ -216,18 +216,18 @@ Value det(const Value &a, keel::Allocator *mr)
             return Value::scalar(0.0, mr);
         const keel::c64 prod = keel::linalg::det_from_lu(
             keel::MatRef<keel::c64>({A_buf.data(), n * n}, n, n), piv.as_ref());
-        return ops::narrowComplexIfReal(Value::complexScalar(prod, mr), mr);
+        return sys::narrowComplexIfReal(Value::complexScalar(prod, mr), mr);
     }
 
-    Value Aw = ops::widenSingleToDouble(a, mr);
+    Value Aw = sys::widenSingleToDouble(a, mr);
     keel::Array<keel::f64> A_buf = Aw.toDoubleArray(scratch.allocator());
     keel::Array<keel::i32> piv(n, scratch.allocator());
     if (!keel::linalg::lapack::lu_factor(n, n, A_buf.data(), n, piv.data()))
-        return ops::narrowDoubleToSingleIf(Value::scalar(0.0, mr), wantSingle, mr);
+        return sys::narrowDoubleToSingleIf(Value::scalar(0.0, mr), wantSingle, mr);
 
     const keel::f64 prod = keel::linalg::det_from_lu(
         keel::MatRef<keel::f64>({A_buf.data(), n * n}, n, n), piv.as_ref());
-    return ops::narrowDoubleToSingleIf(Value::scalar(prod, mr), wantSingle, mr);
+    return sys::narrowDoubleToSingleIf(Value::scalar(prod, mr), wantSingle, mr);
 }
 
 Value rank(const Value &a, const Value &tol, keel::Allocator *mr)
@@ -236,7 +236,7 @@ Value rank(const Value &a, const Value &tol, keel::Allocator *mr)
     argcheck::require2DMatrix(a, "rank", "A", 1, "notMatrix", "pagesvd");
     const keel::f64 tolVal = tol.isUnset() ? -1.0 : tol.toScalar();
     const bool isSingle = a.type() == ValueType::SINGLE;
-    Value Aw = ops::widenSingleToDouble(a, mr);
+    Value Aw = sys::widenSingleToDouble(a, mr);
     auto sv = detail::svd_values(Aw, mr);
     const keel::usize k = sv.numel();
     if (k == 0) return Value::scalar(0.0, mr);
@@ -283,10 +283,10 @@ Value normest(const Value &a, keel::Allocator *mr)
                                  a.shapeString(), mtypeName(t)),
                     0, 0, "normest", "", "numkit:normest:inputType");
     const bool wantSingle = t == ValueType::SINGLE;
-    auto sv = detail::svd_values(ops::widenToFloat64(a, mr), mr);
+    auto sv = detail::svd_values(sys::widenToFloat64(a, mr), mr);
     if (sv.numel() == 0)
-        return ops::narrowDoubleToSingleIf(Value::scalar(0.0, mr), wantSingle, mr);
-    return ops::narrowDoubleToSingleIf(Value::scalar(sv.doubleData()[0], mr), wantSingle, mr);
+        return sys::narrowDoubleToSingleIf(Value::scalar(0.0, mr), wantSingle, mr);
+    return sys::narrowDoubleToSingleIf(Value::scalar(sv.doubleData()[0], mr), wantSingle, mr);
 }
 
 Value rcond(const Value &a, keel::Allocator *mr)
@@ -300,22 +300,22 @@ Value rcond(const Value &a, keel::Allocator *mr)
                     0, 0, "rcond", "", "numkit:rcond:NotSquare");
     const bool wantSingle = a.type() == ValueType::SINGLE;
     if (M == 0)
-        return ops::narrowDoubleToSingleIf(Value::scalar(keel::Limits<keel::f64>::infinity(), mr), wantSingle, mr);
+        return sys::narrowDoubleToSingleIf(Value::scalar(keel::Limits<keel::f64>::infinity(), mr), wantSingle, mr);
 
     const keel::f64 anorm = value_one_norm(a, mr);
     if (anorm == 0.0)
-        return ops::narrowDoubleToSingleIf(Value::scalar(0.0, mr), wantSingle, mr);
+        return sys::narrowDoubleToSingleIf(Value::scalar(0.0, mr), wantSingle, mr);
 
     Value Ainv;
     try {
         Ainv = inv(a, mr);
     } catch (...) {
-        return ops::narrowDoubleToSingleIf(Value::scalar(0.0, mr), wantSingle, mr);
+        return sys::narrowDoubleToSingleIf(Value::scalar(0.0, mr), wantSingle, mr);
     }
     const keel::f64 inv_norm = value_one_norm(Ainv, mr);
     if (!keel::is_finite(inv_norm) || inv_norm == 0.0)
-        return ops::narrowDoubleToSingleIf(Value::scalar(0.0, mr), wantSingle, mr);
-    return ops::narrowDoubleToSingleIf(Value::scalar(1.0 / (anorm * inv_norm), mr), wantSingle, mr);
+        return sys::narrowDoubleToSingleIf(Value::scalar(0.0, mr), wantSingle, mr);
+    return sys::narrowDoubleToSingleIf(Value::scalar(1.0 / (anorm * inv_norm), mr), wantSingle, mr);
 }
 
 Value condest(const Value &a, keel::Allocator *mr)
@@ -329,22 +329,22 @@ Value condest(const Value &a, keel::Allocator *mr)
                     0, 0, "condest", "", "numkit:condest:NotSquare");
     const bool wantSingle = a.type() == ValueType::SINGLE;
     if (M == 0)
-        return ops::narrowDoubleToSingleIf(Value::scalar(0.0, mr), wantSingle, mr);
+        return sys::narrowDoubleToSingleIf(Value::scalar(0.0, mr), wantSingle, mr);
 
     const keel::f64 anorm = value_one_norm(a, mr);
     if (anorm == 0.0)
-        return ops::narrowDoubleToSingleIf(Value::scalar(keel::Limits<keel::f64>::infinity(), mr), wantSingle, mr);
+        return sys::narrowDoubleToSingleIf(Value::scalar(keel::Limits<keel::f64>::infinity(), mr), wantSingle, mr);
 
     Value Ainv;
     try {
         Ainv = inv(a, mr);
     } catch (...) {
-        return ops::narrowDoubleToSingleIf(Value::scalar(keel::Limits<keel::f64>::infinity(), mr), wantSingle, mr);
+        return sys::narrowDoubleToSingleIf(Value::scalar(keel::Limits<keel::f64>::infinity(), mr), wantSingle, mr);
     }
     const keel::f64 inv_norm = value_one_norm(Ainv, mr);
     if (!keel::is_finite(inv_norm))
-        return ops::narrowDoubleToSingleIf(Value::scalar(keel::Limits<keel::f64>::infinity(), mr), wantSingle, mr);
-    return ops::narrowDoubleToSingleIf(Value::scalar(anorm * inv_norm, mr), wantSingle, mr);
+        return sys::narrowDoubleToSingleIf(Value::scalar(keel::Limits<keel::f64>::infinity(), mr), wantSingle, mr);
+    return sys::narrowDoubleToSingleIf(Value::scalar(anorm * inv_norm, mr), wantSingle, mr);
 }
 
 void condeig(const Value &a, keel::MutArrayRef<Value> outs, keel::Allocator *mr)

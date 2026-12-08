@@ -40,7 +40,7 @@ void balance(const Value &a, const Value &opt, keel::MutArrayRef<Value> outs, ke
     }
 
     const bool wantSingle = (a.type() == ValueType::SINGLE);
-    const Value Aw = ops::widenSingleToDouble(a, mr);
+    const Value Aw = sys::widenSingleToDouble(a, mr);
     Value B = Value::matrix(n, n, Aw.type(), mr);
     Value d_col;
     Value perm_col;
@@ -48,7 +48,7 @@ void balance(const Value &a, const Value &opt, keel::MutArrayRef<Value> outs, ke
     if (n == 0) {
         d_col = Value::matrix(0, 0, wantSingle ? ValueType::SINGLE : ValueType::DOUBLE, mr);
         perm_col = Value::matrix(0, 0, ValueType::DOUBLE, mr);
-        B = ops::narrowDoubleToSingleIf(B, wantSingle, mr);
+        B = sys::narrowDoubleToSingleIf(B, wantSingle, mr);
     } else {
         keel::ArenaTemp scratch = keel::get_scratch(mr);
         keel::Array<keel::f64> d(n, scratch.allocator());
@@ -71,8 +71,8 @@ void balance(const Value &a, const Value &opt, keel::MutArrayRef<Value> outs, ke
         }
 
         perm_col = Value::fromIndices0Based(perm.as_ref(), /*asRow=*/false, mr);
-        d_col = ops::narrowDoubleToSingleIf(Value::fromCol(d.as_ref(), mr), wantSingle, mr);
-        B = ops::narrowDoubleToSingleIf(B, wantSingle, mr);
+        d_col = sys::narrowDoubleToSingleIf(Value::fromCol(d.as_ref(), mr), wantSingle, mr);
+        B = sys::narrowDoubleToSingleIf(B, wantSingle, mr);
     }
 
     if (outs.size() <= 1u) {
@@ -85,7 +85,7 @@ void balance(const Value &a, const Value &opt, keel::MutArrayRef<Value> outs, ke
         } else {
             keel::ArenaTemp scratch = keel::get_scratch(mr);
             Value T = Value::fromDiag(d_col.viewDouble(scratch), n, n, ValueType::DOUBLE, mr);
-            outs[0] = ops::narrowDoubleToSingleIf(T, wantSingle, mr);
+            outs[0] = sys::narrowDoubleToSingleIf(T, wantSingle, mr);
         }
         outs[1] = keel::move(B);
         return;

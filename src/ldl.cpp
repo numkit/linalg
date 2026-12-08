@@ -66,7 +66,7 @@ void ldl(const Value &a, const Value &opt1, const Value &opt2,
         return;
     }
 
-    const Value Aw = ops::widenSingleToDouble(a, mr);
+    const Value Aw = sys::widenSingleToDouble(a, mr);
     keel::ArenaTemp scratch = keel::get_scratch(mr);
     if (Aw.isComplex()) {
         const keel::c64 *ad = Aw.complexData();
@@ -127,9 +127,9 @@ void ldl(const Value &a, const Value &opt1, const Value &opt2,
     Value D = Value::fromDiag(D_buf.as_ref(), mr);
     Value P = p_as_vector
         ? Value::colonRange(1.0, keel::as<keel::f64>(n), mr)
-        : ops::narrowDoubleToSingleIf(Value::eye(n, ValueType::DOUBLE, mr), wantSingle, mr);
-    emit(ops::narrowDoubleToSingleIf(L, wantSingle, mr),
-         ops::narrowDoubleToSingleIf(D, wantSingle, mr),
+        : sys::narrowDoubleToSingleIf(Value::eye(n, ValueType::DOUBLE, mr), wantSingle, mr);
+    emit(sys::narrowDoubleToSingleIf(L, wantSingle, mr),
+         sys::narrowDoubleToSingleIf(D, wantSingle, mr),
          keel::move(P));
 }
 

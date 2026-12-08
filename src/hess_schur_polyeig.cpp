@@ -12,7 +12,7 @@
 #include <keel/tuple.h>
 #include <keel/vmath.h>
 #include <numkit/linalg.hpp>
-#include <numkit/ops/coercions.hpp>
+#include <numkit/sys/coercions.hpp>
 
 #include "linalg_internal.hpp"
 #include <numkit/value/argcheck.hpp>
@@ -43,7 +43,7 @@ keel::Tuple<Value, Value> hess_impl(const Value &A, keel::Allocator *mr)
             keel::MutMatRef<keel::c64>({Hout.complexDataMut(), n * n}, n, n),
             keel::MutMatRef<keel::c64>({Pout.complexDataMut(), n * n}, n, n),
             mr);
-        return keel::make_tuple(ops::narrowComplexIfReal(Pout, mr), ops::narrowComplexIfReal(Hout, mr));
+        return keel::make_tuple(sys::narrowComplexIfReal(Pout, mr), sys::narrowComplexIfReal(Hout, mr));
     }
     const bool wantSingle = (A.type() == ValueType::SINGLE);
     if (n == 0) {
@@ -51,7 +51,7 @@ keel::Tuple<Value, Value> hess_impl(const Value &A, keel::Allocator *mr)
             Value::matrix(0, 0, A.type(), mr),
             Value::matrix(0, 0, A.type(), mr));
     }
-    Value Aw = ops::widenSingleToDouble(A, mr);
+    Value Aw = sys::widenSingleToDouble(A, mr);
     auto Hout = Value::matrix(n, n, ValueType::DOUBLE, mr);
     auto Pout = Value::matrix(n, n, ValueType::DOUBLE, mr);
     keel::copy(Aw.doubleData(), Aw.doubleData() + n * n, Hout.doubleDataMut());
@@ -60,8 +60,8 @@ keel::Tuple<Value, Value> hess_impl(const Value &A, keel::Allocator *mr)
         keel::MutMatRef<keel::f64>({Pout.doubleDataMut(), n * n}, n, n),
         mr);
     return keel::make_tuple(
-        ops::narrowDoubleToSingleIf(Pout, wantSingle, mr),
-        ops::narrowDoubleToSingleIf(Hout, wantSingle, mr));
+        sys::narrowDoubleToSingleIf(Pout, wantSingle, mr),
+        sys::narrowDoubleToSingleIf(Hout, wantSingle, mr));
 }
 
 Value buildCompanionFromCoeffs(const Value &a0, const Value &a1, keel::ArrayRef<Value> tail,
@@ -73,9 +73,9 @@ Value buildCompanionFromCoeffs(const Value &a0, const Value &a1, keel::ArrayRef<
     bool anyComplex = false;
     keel::Array<keel::f64> realPacked(scratch.allocator());
     keel::Array<keel::c64> cpxPacked(scratch.allocator());
-    ops::packSquareMatrixSequence(a0, a1, tail, "polyeig",
-                                  nOut, count, wantSingleOut, anyComplex,
-                                  realPacked, cpxPacked);
+    detail::packSquareMatrixSequence(a0, a1, tail, "polyeig",
+                                     nOut, count, wantSingleOut, anyComplex,
+                                     realPacked, cpxPacked);
     kOut = count - 1u;
     const keel::usize N = kOut * nOut;
     if (nOut == 0u) {
@@ -83,7 +83,7 @@ Value buildCompanionFromCoeffs(const Value &a0, const Value &a1, keel::ArrayRef<
     }
 
     const Value &ak = (kOut == 1u) ? a1 : tail[kOut - 2u];
-    Value akInv = ops::widenSingleToDouble(inv(ops::widenSingleToDouble(ak, mr), mr), mr);
+    Value akInv = sys::widenSingleToDouble(inv(sys::widenSingleToDouble(ak, mr), mr), mr);
     if (anyComplex) {
         Value L = Value::complexMatrix(N, N, mr);
         keel::linalg::polyeig_build_companion(
@@ -139,7 +139,7 @@ schur_general(const Value &A, keel::Allocator *mr)
             throw Error("eig: QR iteration failed to converge",
                         0, 0, "eig", "", "numkit:eig:qrNoConverge");
         }
-        return keel::make_tuple(ops::narrowComplexIfReal(U, mr), ops::narrowComplexIfReal(T, mr));
+        return keel::make_tuple(sys::narrowComplexIfReal(U, mr), sys::narrowComplexIfReal(T, mr));
     }
 
     const bool wantSingle = (A.type() == ValueType::SINGLE);
@@ -148,7 +148,7 @@ schur_general(const Value &A, keel::Allocator *mr)
             Value::matrix(0, 0, A.type(), mr),
             Value::matrix(0, 0, A.type(), mr));
     }
-    Value Aw = ops::widenSingleToDouble(A, mr);
+    Value Aw = sys::widenSingleToDouble(A, mr);
     auto U = Value::matrix(n, n, ValueType::DOUBLE, mr);
     auto T = Value::matrix(n, n, ValueType::DOUBLE, mr);
     (void)keel::linalg::schur_real(
@@ -157,8 +157,8 @@ schur_general(const Value &A, keel::Allocator *mr)
         keel::MutMatRef<keel::f64>({T.doubleDataMut(), n * n}, n, n),
         mr);
     return keel::make_tuple(
-        ops::narrowDoubleToSingleIf(U, wantSingle, mr),
-        ops::narrowDoubleToSingleIf(T, wantSingle, mr));
+        sys::narrowDoubleToSingleIf(U, wantSingle, mr),
+        sys::narrowDoubleToSingleIf(T, wantSingle, mr));
 }
 
 } // namespace detail
@@ -195,7 +195,7 @@ void polyeig(const Value &a0, const Value &a1, keel::ArrayRef<Value> higher_coef
     Value L = buildCompanionFromCoeffs(a0, a1, higher_coeffs, n, k, wantSingle, mr);
     if (outs.size() <= 1u) {
         if (!outs.empty())
-            outs[0] = ops::narrowDoubleToSingleIf(detail::eig_general_values(L, mr), wantSingle, mr);
+            outs[0] = sys::narrowDoubleToSingleIf(detail::eig_general_values(L, mr), wantSingle, mr);
         return;
     }
 
@@ -216,8 +216,8 @@ void polyeig(const Value &a0, const Value &a1, keel::ArrayRef<Value> higher_coef
             V_big.viewMatComplex(scratch), D_big.viewMatComplex(scratch), n,
             keel::MutMatRef<keel::c64>({V.complexDataMut(), n * N}, n, N),
             keel::MutArrayRef<keel::c64>(e.complexDataMut(), N));
-        outs[0] = ops::narrowDoubleToSingleIf(ops::narrowComplexIfReal(V, mr), wantSingle, mr);
-        outs[1] = ops::narrowDoubleToSingleIf(ops::narrowComplexIfReal(e, mr), wantSingle, mr);
+        outs[0] = sys::narrowDoubleToSingleIf(sys::narrowComplexIfReal(V, mr), wantSingle, mr);
+        outs[1] = sys::narrowDoubleToSingleIf(sys::narrowComplexIfReal(e, mr), wantSingle, mr);
         return;
     }
 
@@ -229,8 +229,8 @@ void polyeig(const Value &a0, const Value &a1, keel::ArrayRef<Value> higher_coef
         n,
         keel::MutMatRef<keel::f64>({V.doubleDataMut(), n * N}, n, N),
         keel::MutArrayRef<keel::f64>(e.doubleDataMut(), N));
-    outs[0] = ops::narrowDoubleToSingleIf(V, wantSingle, mr);
-    outs[1] = ops::narrowDoubleToSingleIf(e, wantSingle, mr);
+    outs[0] = sys::narrowDoubleToSingleIf(V, wantSingle, mr);
+    outs[1] = sys::narrowDoubleToSingleIf(e, wantSingle, mr);
 }
 
 Value ordeig(const Value &t, keel::Allocator *mr)
@@ -247,10 +247,10 @@ Value ordeig(const Value &t, keel::Allocator *mr)
         return Value::matrix(0, 1, t.type(), mr);
 
     if (t.isComplex())
-        return ops::narrowComplexIfReal(t.diagCol(mr), mr);
+        return sys::narrowComplexIfReal(t.diagCol(mr), mr);
 
     const bool wantSingle = (t.type() == ValueType::SINGLE);
-    Value Tw = ops::widenSingleToDouble(t, mr);
+    Value Tw = sys::widenSingleToDouble(t, mr);
     keel::ArenaTemp scratch = keel::get_scratch(mr);
     keel::Array<keel::c64> out_complex(n, scratch.allocator());
     const bool any_complex = keel::linalg::schur_quasi_tri_eigvals(
@@ -260,7 +260,7 @@ Value ordeig(const Value &t, keel::Allocator *mr)
         return Value::fromBuffer(Dims{n, 1}, out_complex.as_ref(), ValueType::COMPLEX, mr);
     auto out = Value::matrixUninit(n, 1, ValueType::DOUBLE, mr);
     keel::vmath::real(out_complex.data(), out.doubleDataMut(), n);
-    return ops::narrowDoubleToSingleIf(out, wantSingle, mr);
+    return sys::narrowDoubleToSingleIf(out, wantSingle, mr);
 }
 
 } // namespace numkit::linalg

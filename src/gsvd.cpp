@@ -20,8 +20,8 @@ namespace {
 
 Value gsvd_values(const Value &A, const Value &B, keel::Allocator *mr)
 {
-    Value Ac = (A.type() == ValueType::LOGICAL) ? ops::toDoubleArray(A, mr) : A;
-    Value Bc = (B.type() == ValueType::LOGICAL) ? ops::toDoubleArray(B, mr) : B;
+    Value Ac = (A.type() == ValueType::LOGICAL) ? sys::toDoubleArray(A, mr) : A;
+    Value Bc = (B.type() == ValueType::LOGICAL) ? sys::toDoubleArray(B, mr) : B;
     argcheck::requireFloat(Ac, "gsvd", "A", 1);
     argcheck::requireFloat(Bc, "gsvd", "B", 2);
     if (Ac.dims().ndim() != 2 || Bc.dims().ndim() != 2)
@@ -36,8 +36,8 @@ Value gsvd_values(const Value &A, const Value &B, keel::Allocator *mr)
     if (m == 0 || n == 0 || p == 0)
         return Value::matrix(0, 1, wantSingle ? ValueType::SINGLE : ValueType::DOUBLE, mr);
 
-    Ac = ops::widenSingleToDouble(Ac, mr);
-    Bc = ops::widenSingleToDouble(Bc, mr);
+    Ac = sys::widenSingleToDouble(Ac, mr);
+    Bc = sys::widenSingleToDouble(Bc, mr);
 
     const keel::usize num_vals = keel::min(m, n);
     Value sigmas = Value::matrix(num_vals, 1, ValueType::DOUBLE, mr);
@@ -57,13 +57,13 @@ Value gsvd_values(const Value &A, const Value &B, keel::Allocator *mr)
             mr);
     }
 
-    return ops::narrowDoubleToSingleIf(sigmas, wantSingle, mr);
+    return sys::narrowDoubleToSingleIf(sigmas, wantSingle, mr);
 }
 
 void gsvd_full_impl(const Value &A, const Value &B, keel::MutArrayRef<Value> outs, keel::Allocator *mr)
 {
-    Value Ac = (A.type() == ValueType::LOGICAL) ? ops::toDoubleArray(A, mr) : A;
-    Value Bc = (B.type() == ValueType::LOGICAL) ? ops::toDoubleArray(B, mr) : B;
+    Value Ac = (A.type() == ValueType::LOGICAL) ? sys::toDoubleArray(A, mr) : A;
+    Value Bc = (B.type() == ValueType::LOGICAL) ? sys::toDoubleArray(B, mr) : B;
     argcheck::requireFloat(Ac, "gsvd", "A", 1);
     argcheck::requireFloat(Bc, "gsvd", "B", 2);
     if (Ac.dims().ndim() != 2 || Bc.dims().ndim() != 2)
@@ -92,8 +92,8 @@ void gsvd_full_impl(const Value &A, const Value &B, keel::MutArrayRef<Value> out
         return;
     }
 
-    Ac = ops::widenSingleToDouble(Ac, mr);
-    Bc = ops::widenSingleToDouble(Bc, mr);
+    Ac = sys::widenSingleToDouble(Ac, mr);
+    Bc = sys::widenSingleToDouble(Bc, mr);
 
     auto C = Value::matrix(m, n, ValueType::DOUBLE, mr);
     auto S_out = Value::matrix(p, n, ValueType::DOUBLE, mr);
@@ -112,11 +112,11 @@ void gsvd_full_impl(const Value &A, const Value &B, keel::MutArrayRef<Value> out
             keel::MutMatRef<keel::f64>({C.doubleDataMut(), m * n}, m, n),
             keel::MutMatRef<keel::f64>({S_out.doubleDataMut(), p * n}, p, n),
             mr);
-        emit(ops::narrowDoubleToSingleIf(ops::narrowComplexIfReal(U, mr), wantSingle, mr),
-             ops::narrowDoubleToSingleIf(ops::narrowComplexIfReal(V, mr), wantSingle, mr),
-             ops::narrowDoubleToSingleIf(ops::narrowComplexIfReal(X, mr), wantSingle, mr),
-             ops::narrowDoubleToSingleIf(C, wantSingle, mr),
-             ops::narrowDoubleToSingleIf(S_out, wantSingle, mr));
+        emit(sys::narrowDoubleToSingleIf(sys::narrowComplexIfReal(U, mr), wantSingle, mr),
+             sys::narrowDoubleToSingleIf(sys::narrowComplexIfReal(V, mr), wantSingle, mr),
+             sys::narrowDoubleToSingleIf(sys::narrowComplexIfReal(X, mr), wantSingle, mr),
+             sys::narrowDoubleToSingleIf(C, wantSingle, mr),
+             sys::narrowDoubleToSingleIf(S_out, wantSingle, mr));
         return;
     }
 
@@ -132,11 +132,11 @@ void gsvd_full_impl(const Value &A, const Value &B, keel::MutArrayRef<Value> out
         keel::MutMatRef<keel::f64>({C.doubleDataMut(), m * n}, m, n),
         keel::MutMatRef<keel::f64>({S_out.doubleDataMut(), p * n}, p, n),
         mr);
-    emit(ops::narrowDoubleToSingleIf(U, wantSingle, mr),
-         ops::narrowDoubleToSingleIf(V, wantSingle, mr),
-         ops::narrowDoubleToSingleIf(X, wantSingle, mr),
-         ops::narrowDoubleToSingleIf(C, wantSingle, mr),
-         ops::narrowDoubleToSingleIf(S_out, wantSingle, mr));
+    emit(sys::narrowDoubleToSingleIf(U, wantSingle, mr),
+         sys::narrowDoubleToSingleIf(V, wantSingle, mr),
+         sys::narrowDoubleToSingleIf(X, wantSingle, mr),
+         sys::narrowDoubleToSingleIf(C, wantSingle, mr),
+         sys::narrowDoubleToSingleIf(S_out, wantSingle, mr));
 }
 
 } // anonymous namespace
