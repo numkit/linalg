@@ -7,16 +7,20 @@
 #include <keel/complex.h>
 #include <keel/core.h>
 #include <keel/format.h>
+#include <keel/linalg/decomp_cache.h>
 #include <keel/math.h>
 #include <keel/memory.h>
 #include <keel/ref.h>
+#include <keel/smart_ptr.h>
 #include <keel/string.h>
 #include <keel/tuple.h>
 
 #include <numkit/linalg.hpp>
 #include <numkit/sys/coercions.hpp>
+#include <numkit/sys/plugin.hpp>
 #include <numkit/value/argcheck.hpp>
 #include <numkit/value/error.hpp>
+#include <numkit/value/object.hpp>
 #include <numkit/value/value.hpp>
 #include <numkit/value/value_type.hpp>
 
@@ -126,5 +130,49 @@ keel::Tuple<Value, Value> schur_general(const Value &a, keel::Allocator *mr = nu
 
 Value cross_impl(const Value &a, const Value &b, keel::i32 dim, keel::Allocator *mr = nullptr);
 Value dot_impl(const Value &a, const Value &b, keel::i32 dim, keel::Allocator *mr = nullptr);
+
+void registerOperatorHooks(PluginContext &ctx);
+void registerDecomposition(PluginContext &ctx);
+
+// Shared decomposition internals (decomposition_class.cpp <-> decomposition_ops.cpp).
+inline constexpr const char *kDecompClass = "decomposition";
+
+struct DecompositionPayload final : NativePayload {
+    keel::Arc<const keel::linalg::DecompFactors> factors;
+    bool isConjTrans = false;
+    keel::c64 scaleFactor{1.0, 0.0};
+    bool scaleIsComplex = false;
+    bool checkCondition = true;
+
+    keel::Arc<NativePayload> clone(keel::Allocator *alloc = nullptr) const override
+    {
+        auto *a = alloc ? alloc : keel::default_allocator();
+        auto cp = keel::make_arc_in<DecompositionPayload>(a);
+        cp->factors = factors;
+        cp->isConjTrans = isConjTrans;
+        cp->scaleFactor = scaleFactor;
+        cp->scaleIsComplex = scaleIsComplex;
+        cp->checkCondition = checkCondition;
+        return cp;
+    }
+};
+
+inline keel::Allocator *decompCtxAllocator(CallContext &ctx) noexcept
+{
+    return ctx.engine ? ctx.engine->allocator() : keel::default_allocator();
+}
+
+const DecompositionPayload &requireDecompConst(const Value &v, const char *caller);
+DecompositionPayload &requireDecompMut(Value &v, const char *caller);
+bool isDecompObject(const Value &v) noexcept;
+Value makeDecompValue(keel::Arc<DecompositionPayload> payload, keel::Allocator *mr);
+Value cloneDecompWithChanges(const DecompositionPayload &src, bool isConjTrans,
+                             keel::c64 scaleFactor, bool scaleIsComplex,
+                             bool checkCondition, keel::Allocator *mr);
+Value doDecompMldivide(const Value &lhs, const Value &rhs, CallContext &ctx);
+Value doDecompMrdivide(const Value &lhs, const Value &rhs, CallContext &ctx);
+Value doDecompScaleMul(const Value &lhs, const Value &rhs, const char *caller, CallContext &ctx);
+Value doDecompRdivide(const Value &lhs, const Value &rhs, CallContext &ctx);
+Value doDecompLdivide(const Value &lhs, const Value &rhs, CallContext &ctx);
 
 } // namespace numkit::linalg::detail

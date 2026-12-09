@@ -25,6 +25,8 @@ endif()
 
 add_library(numkit_linalg STATIC
     src/balance.cpp
+    src/decomposition_class.cpp
+    src/decomposition_ops.cpp
     src/decompositions.cpp
     src/eig_solvers.cpp
     src/eigs.cpp
@@ -32,6 +34,7 @@ add_library(numkit_linalg STATIC
     src/gsvd.cpp
     src/hess_schur_polyeig.cpp
     src/ldl.cpp
+    src/matrix_arith.cpp
     src/matrix_functions.cpp
     src/misc.cpp
     src/module.cpp
@@ -45,6 +48,7 @@ add_library(numkit_linalg STATIC
     src/qz.cpp
     src/schur_convert.cpp
     src/solvers.cpp
+    src/structured_matrices.cpp
     src/svd_sketch.cpp
     src/vector_ops.cpp
 )

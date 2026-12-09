@@ -211,3 +211,157 @@ TEST(LinalgCppApiTest, ArgcheckRejectionsAndPluginContext)
     const numkit::ExternalFunc *invNs = ctx.findExternal("linalg.inv", nullptr);
     ASSERT_NE(invNs, nullptr);
 }
+
+TEST(LinalgCppApiTest, MatrixArithmeticOperators)
+{
+    keel::Allocator *mr = keel::default_allocator();
+    // A = [1 2; 3 4] -> col-major: {1, 3, 2, 4}
+    Value A = makeMatColMajor(mr, 2u, 2u, {1.0, 3.0, 2.0, 4.0});
+    // B = [5 6; 7 8] -> col-major: {5, 7, 6, 8}
+    Value B = makeMatColMajor(mr, 2u, 2u, {5.0, 7.0, 6.0, 8.0});
+
+    Value C = la::mtimes(A, B, mr);
+    EXPECT_NEAR(C(0u, 0u), 19.0, 1e-12);
+    EXPECT_NEAR(C(1u, 0u), 43.0, 1e-12);
+    EXPECT_NEAR(C(0u, 1u), 22.0, 1e-12);
+    EXPECT_NEAR(C(1u, 1u), 50.0, 1e-12);
+
+    Value Ct = la::mtimesTransposed(A, 1u, B, 0u, mr);
+    EXPECT_NEAR(Ct(0u, 0u), 26.0, 1e-12);
+    EXPECT_NEAR(Ct(1u, 0u), 38.0, 1e-12);
+
+    Value acc = makeMatColMajor(mr, 2u, 2u, {1.0, 0.0, 0.0, 1.0});
+    acc = la::mtimesAccumulate(acc, true, A, 0u, B, 0u, mr);
+    EXPECT_NEAR(acc(0u, 0u), 20.0, 1e-12);
+    EXPECT_NEAR(acc(1u, 1u), 51.0, 1e-12);
+
+    Value b = makeMatColMajor(mr, 2u, 1u, {5.0, 11.0});
+    Value x = la::mldivide(A, b, mr);
+    EXPECT_NEAR(x(0u), 1.0, 1e-12);
+    EXPECT_NEAR(x(1u), 2.0, 1e-12);
+
+    Value row = makeMatColMajor(mr, 1u, 2u, {7.0, 10.0});
+    Value xr = la::mrdivide(row, A, mr);
+    EXPECT_NEAR(xr(0u, 0u), 1.0, 1e-12);
+    EXPECT_NEAR(xr(0u, 1u), 2.0, 1e-12);
+
+    Value A2 = la::mpower(A, Value::scalar(2.0, mr), mr);
+    EXPECT_NEAR(A2(0u, 0u), 7.0, 1e-12);
+    EXPECT_NEAR(A2(1u, 0u), 15.0, 1e-12);
+    EXPECT_NEAR(A2(0u, 1u), 10.0, 1e-12);
+    EXPECT_NEAR(A2(1u, 1u), 22.0, 1e-12);
+
+    Value A0 = la::mpower(A, Value::scalar(0.0, mr), mr);
+    EXPECT_NEAR(A0(0u, 0u), 1.0, 1e-12);
+    EXPECT_NEAR(A0(0u, 1u), 0.0, 1e-12);
+    EXPECT_NEAR(A0(1u, 1u), 1.0, 1e-12);
+
+    Value Ahalf = la::mpower(makeDiagMat(mr, {4.0, 9.0}), Value::scalar(0.5, mr), mr);
+    EXPECT_NEAR(Ahalf(0u, 0u), 2.0, 1e-12);
+    EXPECT_NEAR(Ahalf(1u, 1u), 3.0, 1e-12);
+}
+
+TEST(LinalgCppApiTest, StructuredPageAndGalleryMatrices)
+{
+    keel::Allocator *mr = keel::default_allocator();
+    Value A = makeMatColMajor(mr, 2u, 2u, {1.0, 3.0, 2.0, 4.0});
+
+    Value L = la::tril(A, mr);
+    EXPECT_NEAR(L(0u, 1u), 0.0, 1e-12);
+    EXPECT_NEAR(L(1u, 0u), 3.0, 1e-12);
+
+    Value U = la::triu(A, 1, mr);
+    EXPECT_NEAR(U(0u, 0u), 0.0, 1e-12);
+    EXPECT_NEAR(U(0u, 1u), 2.0, 1e-12);
+
+    Value d = la::diag(A, mr);
+    EXPECT_EQ(d.dims().rows(), 2u);
+    EXPECT_EQ(d.dims().cols(), 1u);
+    EXPECT_NEAR(d(0u), 1.0, 1e-12);
+    EXPECT_NEAR(d(1u), 4.0, 1e-12);
+
+    Value Dk = la::diag(makeMatColMajor(mr, 1u, 2u, {5.0, 6.0}), Value::scalar(1.0, mr), mr);
+    EXPECT_EQ(Dk.dims().rows(), 3u);
+    EXPECT_EQ(Dk.dims().cols(), 3u);
+    EXPECT_NEAR(Dk(0u, 1u), 5.0, 1e-12);
+    EXPECT_NEAR(Dk(1u, 2u), 6.0, 1e-12);
+
+    Value B1 = makeMatColMajor(mr, 1u, 2u, {1.0, 2.0});
+    Value B2 = makeMatColMajor(mr, 2u, 1u, {3.0, 4.0});
+    Value BD = la::blkdiag({B1, B2}, mr);
+    EXPECT_EQ(BD.dims().rows(), 3u);
+    EXPECT_EQ(BD.dims().cols(), 3u);
+    EXPECT_NEAR(BD(0u, 0u), 1.0, 1e-12);
+    EXPECT_NEAR(BD(0u, 1u), 2.0, 1e-12);
+    EXPECT_NEAR(BD(1u, 2u), 3.0, 1e-12);
+    EXPECT_NEAR(BD(2u, 2u), 4.0, 1e-12);
+
+    Value P = Value::matrix3d(2u, 3u, 2u, ValueType::DOUBLE, mr);
+    P.doubleDataMut()[2] = 7.0;
+    Value Pt = la::pagetranspose(P, mr);
+    EXPECT_EQ(Pt.dims().rows(), 3u);
+    EXPECT_EQ(Pt.dims().cols(), 2u);
+    EXPECT_EQ(Pt.dims().pages(), 2u);
+    EXPECT_NEAR(Pt(1u, 0u, 0u), 7.0, 1e-12);
+
+    Value B = makeMatColMajor(mr, 2u, 2u, {5.0, 7.0, 6.0, 8.0});
+    Value PM = la::pagemtimes(A, B, mr);
+    EXPECT_NEAR(PM(0u, 0u), 19.0, 1e-12);
+    EXPECT_NEAR(PM(1u, 1u), 50.0, 1e-12);
+
+    Value H = la::hilb(3u, mr);
+    EXPECT_NEAR(H(0u, 0u), 1.0, 1e-12);
+    EXPECT_NEAR(H(1u, 2u), 0.25, 1e-12);
+
+    Value M = la::magic(3u, mr);
+    EXPECT_NEAR(M(0u, 0u) + M(1u, 0u) + M(2u, 0u), 15.0, 1e-12);
+
+    Value T = la::toeplitz(makeMatColMajor(mr, 1u, 3u, {1.0, 2.0, 3.0}), Value(), mr);
+    EXPECT_NEAR(T(0u, 2u), 3.0, 1e-12);
+    EXPECT_NEAR(T(2u, 0u), 3.0, 1e-12);
+
+    EXPECT_NEAR(la::pascal(3u, mr)(2u, 2u), 6.0, 1e-12);
+    EXPECT_EQ(la::rosser(mr).dims().rows(), 8u);
+}
+
+TEST(LinalgCppApiTest, DecompositionClassViaPluginContext)
+{
+    numkit::sys::LitePluginContext ctx;
+    la::install(ctx);
+    keel::Allocator *mr = ctx.allocator();
+
+    Value A = makeMatColMajor(mr, 2u, 2u, {4.0, 2.0, 1.0, 3.0});
+    Value b = makeMatColMajor(mr, 2u, 1u, {5.0, 5.0});
+
+    Value d;
+    ctx.invoke("", "decomposition", keel::ArrayRef<Value>(&A, 1u), 1u,
+               keel::MutArrayRef<Value>(&d, 1u));
+    ASSERT_TRUE(d.isObject());
+    EXPECT_EQ(d.objectClassNameRef(), "decomposition");
+
+    const Value solveArgs[2] = {d, b};
+    Value x;
+    ctx.invoke("", "mldivide", keel::ArrayRef<Value>(solveArgs, 2u), 1u,
+               keel::MutArrayRef<Value>(&x, 1u));
+    EXPECT_NEAR(x(0u), 1.0, 1e-12);
+    EXPECT_NEAR(x(1u), 1.0, 1e-12);
+
+    Value rc;
+    ctx.invoke("", "rcond", keel::ArrayRef<Value>(&d, 1u), 1u,
+               keel::MutArrayRef<Value>(&rc, 1u));
+    EXPECT_GT(rc.toScalar(), 0.0);
+
+    Value ill;
+    ctx.invoke("", "isIllConditioned", keel::ArrayRef<Value>(&d, 1u), 1u,
+               keel::MutArrayRef<Value>(&ill, 1u));
+    EXPECT_FALSE(ill.toBool());
+
+    const Value qrArgs[2] = {A, Value::fromString("qr", mr)};
+    Value dqr;
+    ctx.invoke("", "decomposition", keel::ArrayRef<Value>(qrArgs, 2u), 1u,
+               keel::MutArrayRef<Value>(&dqr, 1u));
+    Value rk;
+    ctx.invoke("", "rank", keel::ArrayRef<Value>(&dqr, 1u), 1u,
+               keel::MutArrayRef<Value>(&rk, 1u));
+    EXPECT_DOUBLE_EQ(rk.toScalar(), 2.0);
+}

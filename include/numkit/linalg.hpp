@@ -1238,6 +1238,279 @@ requires (N >= 2u && N <= 3u)
 /// @return     Page-wise minimum-norm solution.
 [[nodiscard]] NUMKIT_LINALG_API Value pagelsqminnorm(const Value &a, const Value &b, const Value &tol = Value(), keel::Allocator *mr = nullptr);
 
+// ── Matrix Arithmetic Operators ──────────────────────────────────────────────
+
+/// @brief Matrix multiplication (`a * b`).
+/// @param a   Left matrix (`M x K`) or scalar.
+/// @param b   Right matrix (`K x N`) or scalar.
+/// @param mr  Memory resource (`nullptr` for default).
+/// @return    Matrix product (`M x N`) or scalar-scaled array.
+[[nodiscard]] NUMKIT_LINALG_API Value mtimes(const Value &a, const Value &b, keel::Allocator *mr = nullptr);
+
+/// @brief Matrix multiplication with fused operand transpositions (`op(a) * op(b)`).
+/// @param a       Left matrix or scalar.
+/// @param transA  Transpose flag for \p a (`0`=NoTrans, `1`=Trans, `2`=ConjTrans).
+/// @param b       Right matrix or scalar.
+/// @param transB  Transpose flag for \p b (`0`=NoTrans, `1`=Trans, `2`=ConjTrans).
+/// @param mr      Memory resource (`nullptr` for default).
+/// @return        Matrix product.
+[[nodiscard]] NUMKIT_LINALG_API Value mtimesTransposed(const Value &a, keel::u8 transA, const Value &b, keel::u8 transB, keel::Allocator *mr = nullptr);
+
+/// @brief Fused matrix multiply-accumulate `acc +/- op(a) * op(b)`.
+/// @param acc     Accumulator matrix (updated in place when uniquely owned).
+/// @param isAdd   True to add `op(a) * op(b)`, false to subtract.
+/// @param a       Left matrix or scalar.
+/// @param transA  Transpose flag for \p a (`0`=NoTrans, `1`=Trans, `2`=ConjTrans).
+/// @param b       Right matrix or scalar.
+/// @param transB  Transpose flag for \p b (`0`=NoTrans, `1`=Trans, `2`=ConjTrans).
+/// @param mr      Memory resource (`nullptr` for default).
+/// @return        Accumulated matrix result.
+[[nodiscard]] NUMKIT_LINALG_API Value mtimesAccumulate(Value &acc, bool isAdd, const Value &a, keel::u8 transA, const Value &b, keel::u8 transB, keel::Allocator *mr = nullptr);
+
+/// @brief Matrix right division (`a / b`, solving `X * b = a`).
+/// @param a   Numerator matrix or scalar.
+/// @param b   Denominator matrix or scalar.
+/// @param mr  Memory resource (`nullptr` for default).
+/// @return    Solution matrix `X` or elementwise quotient when \p b is scalar.
+[[nodiscard]] NUMKIT_LINALG_API Value mrdivide(const Value &a, const Value &b, keel::Allocator *mr = nullptr);
+
+/// @brief Matrix left division (`a \ b`, solving `a * X = b`).
+/// @param a   Coefficient matrix or scalar.
+/// @param b   Right-hand side matrix or scalar.
+/// @param mr  Memory resource (`nullptr` for default).
+/// @return    Solution matrix `X` or elementwise quotient when \p a is scalar.
+[[nodiscard]] NUMKIT_LINALG_API Value mldivide(const Value &a, const Value &b, keel::Allocator *mr = nullptr);
+
+/// @brief Matrix power (`a ^ b`).
+/// @param a   Square matrix or scalar base.
+/// @param b   Scalar exponent.
+/// @param mr  Memory resource (`nullptr` for default).
+/// @return    Matrix raised to power \p b.
+[[nodiscard]] NUMKIT_LINALG_API Value mpower(const Value &a, const Value &b, keel::Allocator *mr = nullptr);
+
+// ── Structured, Diagonal & Page Transformations ────────────────────────────────
+
+/// @brief Lower triangular part of a matrix or N-D page slice (`tril(x, k)`).
+/// @param x   Numeric, logical, or character array.
+/// @param k   Diagonal offset (`0`=main, `>0`=above, `<0`=below).
+/// @param mr  Memory resource (`nullptr` for default).
+/// @return    Lower triangular array with elements above \p k-th diagonal zeroed.
+[[nodiscard]] NUMKIT_LINALG_API Value tril(const Value &x, keel::i32 k, keel::Allocator *mr = nullptr);
+
+/// @overload
+/// @param x   Numeric, logical, or character array.
+/// @param mr  Memory resource (`nullptr` for default).
+/// @return    Lower triangular array with elements above main diagonal zeroed.
+[[nodiscard]] inline Value tril(const Value &x, keel::Allocator *mr = nullptr) {
+    return tril(x, 0, mr);
+}
+
+/// @overload
+/// @param x   Numeric, logical, or character array.
+/// @param k   Optional scalar integer diagonal offset (default `0`).
+/// @param mr  Memory resource (`nullptr` for default).
+/// @return    Lower triangular array.
+[[nodiscard]] NUMKIT_LINALG_API Value tril(const Value &x, const Value &k, keel::Allocator *mr = nullptr);
+
+/// @brief Upper triangular part of a matrix or N-D page slice (`triu(x, k)`).
+/// @param x   Numeric, logical, or character array.
+/// @param k   Diagonal offset (`0`=main, `>0`=above, `<0`=below).
+/// @param mr  Memory resource (`nullptr` for default).
+/// @return    Upper triangular array with elements below \p k-th diagonal zeroed.
+[[nodiscard]] NUMKIT_LINALG_API Value triu(const Value &x, keel::i32 k, keel::Allocator *mr = nullptr);
+
+/// @overload
+/// @param x   Numeric, logical, or character array.
+/// @param mr  Memory resource (`nullptr` for default).
+/// @return    Upper triangular array with elements below main diagonal zeroed.
+[[nodiscard]] inline Value triu(const Value &x, keel::Allocator *mr = nullptr) {
+    return triu(x, 0, mr);
+}
+
+/// @overload
+/// @param x   Numeric, logical, or character array.
+/// @param k   Optional scalar integer diagonal offset (default `0`).
+/// @param mr  Memory resource (`nullptr` for default).
+/// @return    Upper triangular array.
+[[nodiscard]] NUMKIT_LINALG_API Value triu(const Value &x, const Value &k, keel::Allocator *mr = nullptr);
+
+/// @brief Extract main/offset diagonal or construct diagonal matrix (`diag(x, k)`).
+/// @param x   Vector or 2-D matrix.
+/// @param k   Diagonal offset (`0`=main, `>0`=above, `<0`=below).
+/// @param mr  Memory resource (`nullptr` for default).
+/// @return    \p k-th diagonal vector or diagonal matrix.
+[[nodiscard]] NUMKIT_LINALG_API Value diag(const Value &x, keel::i32 k, keel::Allocator *mr = nullptr);
+
+/// @overload
+/// @param x   Vector or 2-D matrix.
+/// @param mr  Memory resource (`nullptr` for default).
+/// @return    Diagonal column vector or square diagonal matrix.
+[[nodiscard]] inline Value diag(const Value &x, keel::Allocator *mr = nullptr) {
+    return diag(x, 0, mr);
+}
+
+/// @overload
+/// @param x   Vector or 2-D matrix.
+/// @param k   Optional scalar integer diagonal offset (default `0`).
+/// @param mr  Memory resource (`nullptr` for default).
+/// @return    \p k-th diagonal vector or diagonal matrix.
+[[nodiscard]] NUMKIT_LINALG_API Value diag(const Value &x, const Value &k, keel::Allocator *mr = nullptr);
+
+/// @brief Block diagonal concatenation of 2-D matrices (`blkdiag(A, B, ...)`).
+/// @param matrices  Sequence of 2-D numeric, logical, or character matrices.
+/// @param mr        Memory resource (`nullptr` for default).
+/// @return          Block diagonal matrix.
+[[nodiscard]] NUMKIT_LINALG_API Value blkdiag(keel::ArrayRef<Value> matrices, keel::Allocator *mr = nullptr);
+
+/// @brief Page-wise non-conjugate transpose (`pagetranspose(x)`).
+/// @param x   2-D or N-D numeric or logical array.
+/// @param mr  Memory resource (`nullptr` for default).
+/// @return    Array with leading two dimensions transposed per page.
+[[nodiscard]] NUMKIT_LINALG_API Value pagetranspose(const Value &x, keel::Allocator *mr = nullptr);
+
+/// @brief Page-wise complex conjugate transpose (`pagectranspose(x)`).
+/// @param x   2-D or N-D numeric or logical array.
+/// @param mr  Memory resource (`nullptr` for default).
+/// @return    Array with leading two dimensions conjugate-transposed per page.
+[[nodiscard]] NUMKIT_LINALG_API Value pagectranspose(const Value &x, keel::Allocator *mr = nullptr);
+
+/// @brief Transposition mode for @ref pagemtimes operands.
+enum class TranspOp {
+    None,       ///< No transposition
+    Transpose,  ///< Non-conjugate transpose (.')
+    CTranspose  ///< Complex conjugate transpose (')
+};
+
+/// @brief Page-wise matrix multiplication (`pagemtimes(a, b)`).
+/// @param a   Left N-D floating-point operand.
+/// @param b   Right N-D floating-point operand.
+/// @param mr  Memory resource (`nullptr` for default).
+/// @return    Batched page matrix product.
+[[nodiscard]] NUMKIT_LINALG_API Value pagemtimes(const Value &a, const Value &b, keel::Allocator *mr = nullptr);
+
+/// @overload
+/// @param x   Left N-D floating-point operand.
+/// @param tx  Transposition mode for \p x.
+/// @param y   Right N-D floating-point operand.
+/// @param ty  Transposition mode for \p y.
+/// @param mr  Memory resource (`nullptr` for default).
+/// @return    Batched page matrix product.
+[[nodiscard]] NUMKIT_LINALG_API Value pagemtimes(const Value &x, TranspOp tx, const Value &y, TranspOp ty, keel::Allocator *mr = nullptr);
+
+/// @overload
+/// @param x   Left N-D floating-point operand.
+/// @param a1  Right operand (2-arg form) or `"none"`/`"transpose"`/`"ctranspose"` flag for \p x.
+/// @param a2  Right operand in 4-arg form (unset in 2-arg form).
+/// @param a3  Transpose flag for \p a2 in 4-arg form (unset in 2-arg form).
+/// @param mr  Memory resource (`nullptr` for default).
+/// @return    Batched page matrix product.
+[[nodiscard]] NUMKIT_LINALG_API Value pagemtimes(const Value &x, const Value &a1, const Value &a2, const Value &a3, keel::Allocator *mr = nullptr);
+
+// ── Test & Gallery Matrices ──────────────────────────────────────────────────
+
+/// @brief Magic square matrix of order `n` (`magic(n)`).
+/// @param n   Non-negative integer order.
+/// @param mr  Memory resource (`nullptr` for default).
+/// @return    `n x n` magic square matrix.
+[[nodiscard]] NUMKIT_LINALG_API Value magic(keel::usize n, keel::Allocator *mr = nullptr);
+
+/// @overload
+/// @param n   Scalar non-negative integer order.
+/// @param mr  Memory resource (`nullptr` for default).
+/// @return    `n x n` magic square matrix.
+[[nodiscard]] NUMKIT_LINALG_API Value magic(const Value &n, keel::Allocator *mr = nullptr);
+
+/// @brief Hilbert matrix `H(i,j) = 1 / (i + j - 1)` (`hilb(n)`).
+/// @param n   Non-negative integer order.
+/// @param mr  Memory resource (`nullptr` for default).
+/// @return    `n x n` Hilbert matrix.
+[[nodiscard]] NUMKIT_LINALG_API Value hilb(keel::usize n, keel::Allocator *mr = nullptr);
+
+/// @overload
+/// @param n   Scalar non-negative integer order.
+/// @param mr  Memory resource (`nullptr` for default).
+/// @return    `n x n` Hilbert matrix.
+[[nodiscard]] NUMKIT_LINALG_API Value hilb(const Value &n, keel::Allocator *mr = nullptr);
+
+/// @brief Exact inverse Hilbert matrix (`invhilb(n)`).
+/// @param n   Non-negative integer order.
+/// @param mr  Memory resource (`nullptr` for default).
+/// @return    `n x n` inverse Hilbert matrix.
+[[nodiscard]] NUMKIT_LINALG_API Value invhilb(keel::usize n, keel::Allocator *mr = nullptr);
+
+/// @overload
+/// @param n   Scalar non-negative integer order.
+/// @param mr  Memory resource (`nullptr` for default).
+/// @return    `n x n` inverse Hilbert matrix.
+[[nodiscard]] NUMKIT_LINALG_API Value invhilb(const Value &n, keel::Allocator *mr = nullptr);
+
+/// @brief Symmetric Pascal matrix (`pascal(n)`).
+/// @param n   Non-negative integer order.
+/// @param mr  Memory resource (`nullptr` for default).
+/// @return    `n x n` symmetric Pascal matrix.
+[[nodiscard]] NUMKIT_LINALG_API Value pascal(keel::usize n, keel::Allocator *mr = nullptr);
+
+/// @overload
+/// @param n   Scalar non-negative integer order.
+/// @param mr  Memory resource (`nullptr` for default).
+/// @return    `n x n` symmetric Pascal matrix.
+[[nodiscard]] NUMKIT_LINALG_API Value pascal(const Value &n, keel::Allocator *mr = nullptr);
+
+/// @brief Toeplitz matrix from first column and optional first row (`toeplitz(c[, r])`).
+/// @param c   First column vector.
+/// @param r   Optional first row vector (defaults to Hermitian conjugate of \p c).
+/// @param mr  Memory resource (`nullptr` for default).
+/// @return    Toeplitz matrix.
+[[nodiscard]] NUMKIT_LINALG_API Value toeplitz(const Value &c, const Value &r = Value(), keel::Allocator *mr = nullptr);
+
+/// @brief Vandermonde matrix whose columns are powers of `v` (`vander(v)`).
+/// @param v   Input vector of evaluation points.
+/// @param mr  Memory resource (`nullptr` for default).
+/// @return    `n x n` Vandermonde matrix.
+[[nodiscard]] NUMKIT_LINALG_API Value vander(const Value &v, keel::Allocator *mr = nullptr);
+
+/// @brief Wilkinson symmetric tridiagonal eigenvalue test matrix (`wilkinson(n)`).
+/// @param n   Non-negative integer order.
+/// @param mr  Memory resource (`nullptr` for default).
+/// @return    `n x n` Wilkinson matrix.
+[[nodiscard]] NUMKIT_LINALG_API Value wilkinson(keel::usize n, keel::Allocator *mr = nullptr);
+
+/// @overload
+/// @param n   Scalar non-negative integer order.
+/// @param mr  Memory resource (`nullptr` for default).
+/// @return    `n x n` Wilkinson matrix.
+[[nodiscard]] NUMKIT_LINALG_API Value wilkinson(const Value &n, keel::Allocator *mr = nullptr);
+
+/// @brief Classic 8x8 Rosser symmetric eigenvalue test matrix (`rosser()`).
+/// @param mr  Memory resource (`nullptr` for default).
+/// @return    8x8 Rosser matrix.
+[[nodiscard]] NUMKIT_LINALG_API Value rosser(keel::Allocator *mr = nullptr);
+
+/// @brief Hadamard matrix of order `n` (`hadamard(n)`).
+/// @param n   Non-negative integer order (`0`, `1`, or `2^k * {1, 12, 20}`).
+/// @param mr  Memory resource (`nullptr` for default).
+/// @return    `n x n` Hadamard matrix.
+[[nodiscard]] NUMKIT_LINALG_API Value hadamard(keel::usize n, keel::Allocator *mr = nullptr);
+
+/// @overload
+/// @param n   Scalar non-negative integer order.
+/// @param mr  Memory resource (`nullptr` for default).
+/// @return    `n x n` Hadamard matrix.
+[[nodiscard]] NUMKIT_LINALG_API Value hadamard(const Value &n, keel::Allocator *mr = nullptr);
+
+/// @brief Hankel matrix from first column and optional last row (`hankel(c[, r])`).
+/// @param c   First column vector.
+/// @param r   Optional last row vector (defaults to zero below main anti-diagonal).
+/// @param mr  Memory resource (`nullptr` for default).
+/// @return    Hankel matrix.
+[[nodiscard]] NUMKIT_LINALG_API Value hankel(const Value &c, const Value &r = Value(), keel::Allocator *mr = nullptr);
+
+/// @brief Companion matrix of polynomial coefficients (`compan(p)`).
+/// @param p   Vector of polynomial coefficients in descending powers.
+/// @param mr  Memory resource (`nullptr` for default).
+/// @return    `(length(p) - 1) x (length(p) - 1)` companion matrix.
+[[nodiscard]] NUMKIT_LINALG_API Value compan(const Value &p, keel::Allocator *mr = nullptr);
+
 /// @}
 
 } // namespace numkit::linalg

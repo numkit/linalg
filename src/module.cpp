@@ -1,10 +1,12 @@
-// Global and "linalg" namespace registration of all 64 linear-algebra builtins via sys::entry*.
+// Global and "linalg" namespace registration of all linear-algebra builtins via sys::entry*.
 
 #include <keel/ref.h>
 
 #include <numkit/linalg.hpp>
 #include <numkit/sys/bind.hpp>
 #include <numkit/sys/plugin.hpp>
+
+#include "linalg_internal.hpp"
 
 namespace numkit::linalg {
 
@@ -13,6 +15,8 @@ namespace {
 using sys::entry;
 using sys::entryMulti;
 using sys::entryMultiOpts;
+using sys::entryN;
+using sys::entryOpts;
 
 constexpr BuiltinEntry kLinalgBuiltins[] = {
     // Vector & Kronecker operations
@@ -105,6 +109,32 @@ constexpr BuiltinEntry kLinalgBuiltins[] = {
     entry<"pagemldivide",   &pagemldivide>(),
     entry<"pagemrdivide",   &pagemrdivide>(),
     entry<"pagelsqminnorm", &pagelsqminnorm, 2u>(),
+    entry<"pagetranspose",  &pagetranspose>(),
+    entry<"pagectranspose", &pagectranspose>(),
+    entryN<"pagemtimes", 2u, 4u, &pagemtimes>(),
+
+    // Matrix arithmetic operators
+    entry<"mtimes",   &mtimes>(),
+    entry<"mrdivide", &mrdivide>(),
+    entry<"mldivide", &mldivide>(),
+    entry<"mpower",   &mpower>(),
+
+    // Structured, diagonal, and gallery matrices
+    entryN<"tril",    1u, 2u, &tril>(),
+    entryN<"triu",    1u, 2u, &triu>(),
+    entryN<"diag",    1u, 2u, &diag>(),
+    entryOpts<"blkdiag", 0u, &blkdiag>(),
+    entryN<"magic",     1u, 1u, &magic>(),
+    entryN<"hilb",      1u, 1u, &hilb>(),
+    entryN<"invhilb",   1u, 1u, &invhilb>(),
+    entryN<"pascal",    1u, 1u, &pascal>(),
+    entryN<"toeplitz",  1u, 2u, &toeplitz>(),
+    entry<"vander",     &vander>(),
+    entryN<"wilkinson", 1u, 1u, &wilkinson>(),
+    entry<"rosser",     &rosser>(),
+    entryN<"hadamard",  1u, 1u, &hadamard>(),
+    entryN<"hankel",    1u, 2u, &hankel>(),
+    entry<"compan",     &compan>(),
 };
 
 } // namespace
@@ -114,6 +144,8 @@ void install(PluginContext &ctx)
     const keel::ArrayRef<BuiltinEntry> entries(kLinalgBuiltins);
     ctx.registerFunctions("", entries);
     ctx.registerFunctions("linalg", entries);
+    detail::registerOperatorHooks(ctx);
+    detail::registerDecomposition(ctx);
 }
 
 } // namespace numkit::linalg
