@@ -34,24 +34,25 @@ keel::Tuple<Value, Value> hess_impl(const Value &A, keel::Allocator *mr)
     if (m != n)
         throw Error("hess: matrix must be square",
                     0, 0, "hess", "", "numkit:hess:notSquare");
-    if (A.isComplex()) {
-        auto Hout = Value::complexMatrix(n, n, mr);
-        auto Pout = Value::complexMatrix(n, n, mr);
-        if (n == 0) return keel::make_tuple(keel::move(Pout), keel::move(Hout));
-        keel::copy(A.complexData(), A.complexData() + n * n, Hout.complexDataMut());
-        (void)keel::linalg::hess_reduce(
-            keel::MutMatRef<keel::c64>({Hout.complexDataMut(), n * n}, n, n),
-            keel::MutMatRef<keel::c64>({Pout.complexDataMut(), n * n}, n, n),
-            mr);
-        return keel::make_tuple(sys::narrowComplexIfReal(Pout, mr), sys::narrowComplexIfReal(Hout, mr));
-    }
-    const bool wantSingle = (A.type() == ValueType::SINGLE);
+    const bool wantSingle = detail::isSingleFloat(A);
     if (n == 0) {
         return keel::make_tuple(
             Value::matrix(0, 0, A.type(), mr),
             Value::matrix(0, 0, A.type(), mr));
     }
     Value Aw = sys::widenSingleToDouble(A, mr);
+    if (Aw.isComplex()) {
+        auto Hout = Value::complexMatrix(n, n, mr);
+        auto Pout = Value::complexMatrix(n, n, mr);
+        keel::copy(Aw.complexData(), Aw.complexData() + n * n, Hout.complexDataMut());
+        (void)keel::linalg::hess_reduce(
+            keel::MutMatRef<keel::c64>({Hout.complexDataMut(), n * n}, n, n),
+            keel::MutMatRef<keel::c64>({Pout.complexDataMut(), n * n}, n, n),
+            mr);
+        return keel::make_tuple(
+            sys::narrowDoubleToSingleIf(sys::narrowComplexIfReal(Pout, mr), wantSingle, mr),
+            sys::narrowDoubleToSingleIf(sys::narrowComplexIfReal(Hout, mr), wantSingle, mr));
+    }
     auto Hout = Value::matrix(n, n, ValueType::DOUBLE, mr);
     auto Pout = Value::matrix(n, n, ValueType::DOUBLE, mr);
     keel::copy(Aw.doubleData(), Aw.doubleData() + n * n, Hout.doubleDataMut());
@@ -127,28 +128,28 @@ schur_general(const Value &A, keel::Allocator *mr)
     if (n != keel::as<keel::usize>(A.dims().dim(1)))
         throw Error("schur: matrix must be square",
                     0, 0, "schur", "", "numkit:schur:notSquare");
-    if (A.isComplex()) {
-        auto U = Value::complexMatrix(n, n, mr);
-        auto T = Value::complexMatrix(n, n, mr);
-        if (n == 0) return keel::make_tuple(keel::move(U), keel::move(T));
-        if (!keel::linalg::schur_complex(
-                keel::MatRef<keel::c64>({A.complexData(), n * n}, n, n),
-                keel::MutMatRef<keel::c64>({U.complexDataMut(), n * n}, n, n),
-                keel::MutMatRef<keel::c64>({T.complexDataMut(), n * n}, n, n),
-                mr).is_ok()) {
-            throw Error("eig: QR iteration failed to converge",
-                        0, 0, "eig", "", "numkit:eig:qrNoConverge");
-        }
-        return keel::make_tuple(sys::narrowComplexIfReal(U, mr), sys::narrowComplexIfReal(T, mr));
-    }
-
-    const bool wantSingle = (A.type() == ValueType::SINGLE);
+    const bool wantSingle = detail::isSingleFloat(A);
     if (n == 0) {
         return keel::make_tuple(
             Value::matrix(0, 0, A.type(), mr),
             Value::matrix(0, 0, A.type(), mr));
     }
     Value Aw = sys::widenSingleToDouble(A, mr);
+    if (Aw.isComplex()) {
+        auto U = Value::complexMatrix(n, n, mr);
+        auto T = Value::complexMatrix(n, n, mr);
+        if (!keel::linalg::schur_complex(
+                keel::MatRef<keel::c64>({Aw.complexData(), n * n}, n, n),
+                keel::MutMatRef<keel::c64>({U.complexDataMut(), n * n}, n, n),
+                keel::MutMatRef<keel::c64>({T.complexDataMut(), n * n}, n, n),
+                mr).is_ok()) {
+            throw Error("eig: QR iteration failed to converge",
+                        0, 0, "eig", "", "numkit:eig:qrNoConverge");
+        }
+        return keel::make_tuple(
+            sys::narrowDoubleToSingleIf(sys::narrowComplexIfReal(U, mr), wantSingle, mr),
+            sys::narrowDoubleToSingleIf(sys::narrowComplexIfReal(T, mr), wantSingle, mr));
+    }
     auto U = Value::matrix(n, n, ValueType::DOUBLE, mr);
     auto T = Value::matrix(n, n, ValueType::DOUBLE, mr);
     (void)keel::linalg::schur_real(

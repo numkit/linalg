@@ -77,7 +77,7 @@ static Value crossCore(const Value &a, const Value &b, keel::i32 crossDim,
     const keel::usize nc = a.dims().cols();
     const keel::usize axis = keel::as<keel::usize>(crossDim);
 
-    if (a.type() == ValueType::COMPLEX || b.type() == ValueType::COMPLEX) {
+    if (a.isComplex() || b.isComplex()) {
         keel::ArenaTemp scratch = keel::get_scratch(mr);
         auto outc = Value::matrix(nr, nc, ValueType::COMPLEX, mr);
         keel::linalg::cross_2d(
@@ -140,7 +140,7 @@ Value dot_impl(const Value &a, const Value &b, keel::i32 dim, keel::Allocator *m
         const keel::usize H = da.rows(), W = da.cols();
         const bool isVector = da.isVector();
 
-        if (a.type() == ValueType::COMPLEX || b.type() == ValueType::COMPLEX) {
+        if (a.isComplex() || b.isComplex()) {
             keel::ArenaTemp scratch = keel::get_scratch(mr);
             const keel::ArrayRef<keel::c64> av = a.viewComplex(scratch);
             const keel::ArrayRef<keel::c64> bv = b.viewComplex(scratch);
@@ -179,7 +179,7 @@ Value dot_impl(const Value &a, const Value &b, keel::i32 dim, keel::Allocator *m
     const keel::usize outC = (dim == 1) ? W : 1;
     const keel::usize outLen = outR * outC;
     const keel::usize axis = keel::as<keel::usize>(dim - 1);
-    const bool cplx = (a.type() == ValueType::COMPLEX || b.type() == ValueType::COMPLEX);
+    const bool cplx = (a.isComplex() || b.isComplex());
 
     keel::ArenaTemp scratch = keel::get_scratch(mr);
     if (cplx) {
@@ -245,14 +245,16 @@ Value kron(const Value &a, const Value &b, keel::Allocator *mr)
     const keel::usize rB = b.dims().rows(), cB = b.dims().cols();
     const keel::usize rOut = rA * rB, cOut = cA * cB;
 
-    if (a.type() == ValueType::COMPLEX || b.type() == ValueType::COMPLEX) {
+    if (a.isComplex() || b.isComplex()) {
         auto outc = Value::matrix(rOut, cOut, ValueType::COMPLEX, mr);
-        if (rOut == 0 || cOut == 0) return numkit::narrowComplex(keel::move(outc), mr);
+        const bool wantSingle = detail::isSingleFloat(a) || detail::isSingleFloat(b);
+        if (rOut == 0 || cOut == 0)
+            return sys::narrowDoubleToSingleIf(numkit::narrowComplex(keel::move(outc), mr), wantSingle, mr);
         keel::ArenaTemp scratch = keel::get_scratch(mr);
         (void)keel::linalg::kron_2d(
             a.viewMatComplex(scratch), b.viewMatComplex(scratch),
             {{outc.complexDataMut(), rOut * cOut}, rOut, cOut});
-        return numkit::narrowComplex(keel::move(outc), mr);
+        return sys::narrowDoubleToSingleIf(numkit::narrowComplex(keel::move(outc), mr), wantSingle, mr);
     }
 
     const ValueType intClass = kronIntegerClass(a, b);

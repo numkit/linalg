@@ -50,7 +50,7 @@ void ldl(const Value &a, const Value &opt1, const Value &opt2,
         throw Error("ldl: matrix must be square",
                     0, 0, "ldl", "", "numkit:ldl:NotSquare");
 
-    const bool wantSingle = (a.type() == ValueType::SINGLE);
+    const bool wantSingle = detail::isSingleFloat(a);
     auto emit = [&](Value L, Value D, Value P) {
         if (!outs.empty()) outs[0] = keel::move(L);
         if (outs.size() >= 2u) outs[1] = keel::move(D);
@@ -98,8 +98,10 @@ void ldl(const Value &a, const Value &opt1, const Value &opt2,
         Value D = Value::fromDiag(D_buf.as_ref(), n, n, ValueType::COMPLEX, mr);
         Value P = p_as_vector
             ? Value::colonRange(1.0, keel::as<keel::f64>(n), mr)
-            : Value::eye(n, ValueType::DOUBLE, mr);
-        emit(keel::move(L), keel::move(D), keel::move(P));
+            : sys::narrowDoubleToSingleIf(Value::eye(n, ValueType::DOUBLE, mr), wantSingle, mr);
+        emit(sys::narrowDoubleToSingleIf(sys::narrowComplexIfReal(L, mr), wantSingle, mr),
+             sys::narrowDoubleToSingleIf(sys::narrowComplexIfReal(D, mr), wantSingle, mr),
+             keel::move(P));
         return;
     }
 

@@ -40,12 +40,12 @@ void rref(const Value &a, const Value &tol, keel::MutArrayRef<Value> outs, keel:
 
     const bool have_tol = !tol.isUnset();
     const keel::f64 tol_user = have_tol ? tol.toScalar() : 0.0;
-    const bool wantSingle = (a.type() == ValueType::SINGLE);
+    const bool wantSingle = detail::isSingleFloat(a);
     const keel::usize M = a.dims().rows();
     const keel::usize N = a.dims().cols();
     if (M == 0 || N == 0) {
         if (!outs.empty())
-            outs[0] = Value::matrix(M, N, wantSingle ? ValueType::SINGLE : ValueType::DOUBLE, mr);
+            outs[0] = Value::matrix(M, N, a.type(), mr);
         if (outs.size() >= 2u)
             outs[1] = Value::matrix(1, 0, ValueType::DOUBLE, mr);
         return;

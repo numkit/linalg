@@ -97,7 +97,7 @@ lu_decompose(const Value &A, keel::Allocator *mr)
         throw Error("lu: input must be a 2D matrix",
                     0, 0, "lu", "", "numkit:lu:notMatrix");
 
-    const bool wantSingle = (A.type() == ValueType::SINGLE);
+    const bool wantSingle = detail::isSingleFloat(A);
     const Value Aw = sys::widenSingleToDouble(A, mr);
 
     auto [L, U, P] = Aw.isComplex()
@@ -118,7 +118,7 @@ Value lu_combined(const Value &A, keel::Allocator *mr)
         throw Error("lu: input must be a 2D matrix",
                     0, 0, "lu", "", "numkit:lu:notMatrix");
 
-    const bool wantSingle = (A.type() == ValueType::SINGLE);
+    const bool wantSingle = detail::isSingleFloat(A);
     const Value Aw = sys::widenSingleToDouble(A, mr);
 
     if (Aw.isComplex())
@@ -139,7 +139,7 @@ qr_decompose(const Value &A, keel::Allocator *mr)
         throw Error("qr: number of rows must be >= number of columns "
                     "(wide matrices via row-pivoted QR are deferred)",
                     0, 0, "qr", "", "numkit:qr:wide");
-    const bool wantSingle = (A.type() == ValueType::SINGLE);
+    const bool wantSingle = detail::isSingleFloat(A);
     if (n == 0) {
         auto Q = Value::eye(m, ValueType::DOUBLE, mr);
         auto R = Value::matrix(m, 0, ValueType::DOUBLE, mr);
@@ -183,7 +183,7 @@ Value qr_R_only(const Value &A, keel::Allocator *mr)
     if (m < n)
         throw Error("qr: number of rows must be >= number of columns",
                     0, 0, "qr", "", "numkit:qr:wide");
-    const bool wantSingle = (A.type() == ValueType::SINGLE);
+    const bool wantSingle = detail::isSingleFloat(A);
     if (n == 0)
         return Value::matrix(m, 0, wantSingle ? ValueType::SINGLE : ValueType::DOUBLE, mr);
     const Value Aw = sys::widenSingleToDouble(A, mr);
@@ -219,7 +219,7 @@ qr_pivoted(const Value &A, keel::Array<keel::usize> &perm,
         throw Error("qr: number of rows must be >= number of columns "
                     "(wide matrices via row-pivoted QR are deferred)",
                     0, 0, "qr", "", "numkit:qr:wide");
-    const bool wantSingle = (A.type() == ValueType::SINGLE);
+    const bool wantSingle = detail::isSingleFloat(A);
     perm.assign(n, 0);
     if (n == 0) {
         auto Q = Value::eye(m, ValueType::DOUBLE, mr);
@@ -264,7 +264,7 @@ svd_decompose(const Value &A, keel::Allocator *mr)
                     0, 0, "svd", "", "numkit:svd:notMatrix");
     const keel::usize m_in = keel::as<keel::usize>(A.dims().dim(0));
     const keel::usize n_in = keel::as<keel::usize>(A.dims().dim(1));
-    const bool wantSingle = (A.type() == ValueType::SINGLE);
+    const bool wantSingle = detail::isSingleFloat(A);
 
     if (m_in == 0 || n_in == 0) {
         return keel::make_tuple(
@@ -312,7 +312,7 @@ svd_decompose(const Value &A, keel::Allocator *mr)
 Value svd_values(const Value &A, keel::Allocator *mr)
 {
     argcheck::requireFloat(A, "svd", "A", 1);
-    const bool wantSingle = (A.type() == ValueType::SINGLE);
+    const bool wantSingle = detail::isSingleFloat(A);
     auto [U, S, V] = svd_decompose(sys::widenSingleToDouble(A, mr), mr);
     (void)U;
     (void)V;
@@ -360,7 +360,7 @@ void chol(const Value &a, const Value &opt1, const Value &opt2,
         return;
     }
 
-    const bool wantSingle = (a.type() == ValueType::SINGLE);
+    const bool wantSingle = detail::isSingleFloat(a);
     const Value Aw = sys::widenSingleToDouble(a, mr);
 
     if (Aw.isComplex()) {
@@ -503,7 +503,7 @@ void qr(const Value &a, const Value &opt1, const Value &opt2,
         }
         outs[0] = keel::move(Q);
         outs[1] = keel::move(R);
-        outs[2] = Value::fromPerm0(perm.as_ref(), !vectorP, a.type() == ValueType::SINGLE, mr);
+        outs[2] = Value::fromPerm0(perm.as_ref(), !vectorP, detail::isSingleFloat(a), mr);
         return;
     }
 

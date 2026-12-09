@@ -31,7 +31,7 @@ void qz(const Value &a, const Value &b, const Value &flag,
         keel::as<keel::usize>(b.dims().dim(1)) != n)
         throw Error("qz: A and B must be square matrices of the same size", 0, 0, "qz", "", "numkit:qz:badDims");
 
-    const bool wantSingle = a.type() == ValueType::SINGLE || b.type() == ValueType::SINGLE;
+    const bool wantSingle = detail::isSingleFloat(a) || detail::isSingleFloat(b);
     const ValueType rtype = wantSingle ? ValueType::SINGLE : ValueType::DOUBLE;
     if (n == 0) {
         if (!outs.empty()) outs[0] = Value::matrix(0, 0, rtype, mr);

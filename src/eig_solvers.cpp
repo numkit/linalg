@@ -32,7 +32,8 @@ bool isHermitianComplexApprox(const Value &A, keel::f64 tol = 1e-10)
     const keel::usize m = keel::as<keel::usize>(A.dims().dim(0));
     const keel::usize n = keel::as<keel::usize>(A.dims().dim(1));
     if (m != n) return false;
-    return keel::linalg::is_hermitian_approx({{A.complexData(), n * n}, n, n}, tol);
+    keel::ArenaTemp scratch = keel::get_scratch();
+    return keel::linalg::is_hermitian_approx(A.viewMatComplex(scratch), tol);
 }
 
 Value eigValuesAuto(const Value &M, keel::Allocator *mr)
@@ -96,7 +97,7 @@ Value eig_general_values(const Value &A, keel::Allocator *mr)
                     0, 0, "eig", "", "numkit:eig:notSquare");
     if (n == 0) return Value::matrix(0, 1, A.type(), mr);
 
-    const bool wantSingle = (A.type() == ValueType::SINGLE);
+    const bool wantSingle = detail::isSingleFloat(A);
     Value Aw = sys::widenSingleToDouble(A, mr);
 
     auto [U, T] = detail::schur_general(Aw, mr);
@@ -144,7 +145,7 @@ eig_general_VD(const Value &A, keel::Allocator *mr)
             Value::matrix(0, 0, A.type(), mr));
     }
 
-    const bool wantSingle = (A.type() == ValueType::SINGLE);
+    const bool wantSingle = detail::isSingleFloat(A);
     Value Aw = sys::widenSingleToDouble(A, mr);
 
     keel::ArenaTemp scratch = keel::get_scratch(mr);
@@ -242,7 +243,7 @@ eig_symmetric(const Value &A, keel::Allocator *mr)
             Value::matrix(0, 0, A.type(), mr));
     }
 
-    const bool wantSingle = (A.type() == ValueType::SINGLE);
+    const bool wantSingle = detail::isSingleFloat(A);
     Value Aw = sys::widenSingleToDouble(A, mr);
 
     keel::ArenaTemp scratch = keel::get_scratch(mr);
@@ -264,7 +265,7 @@ eig_symmetric(const Value &A, keel::Allocator *mr)
 
 Value eig_values(const Value &A, keel::Allocator *mr)
 {
-    const bool wantSingle = (A.type() == ValueType::SINGLE);
+    const bool wantSingle = detail::isSingleFloat(A);
     Value Aw = sys::widenSingleToDouble(A, mr);
     auto [V, D] = eig_symmetric(Aw, mr);
     (void)V;
@@ -285,7 +286,7 @@ eig_generalized_VD(const Value &A, const Value &B, keel::Allocator *mr)
         throw Error("eig: A and B must be square matrices of the same size",
                     0, 0, "eig", "", "numkit:eig:notSquare");
 
-    const bool wantSingle = (A.type() == ValueType::SINGLE || B.type() == ValueType::SINGLE);
+    const bool wantSingle = detail::isSingleFloat(A) || detail::isSingleFloat(B);
     const ValueType rtype = wantSingle ? ValueType::SINGLE : ValueType::DOUBLE;
     if (n == 0) {
         return keel::make_tuple(Value::matrix(0, 0, rtype, mr), Value::matrix(0, 0, rtype, mr));
@@ -387,7 +388,7 @@ bool try_eigs_generalized_smallestabs(const Value &A, const Value &B, keel::usiz
         n != keel::as<keel::usize>(B.dims().dim(1)))
         return false;
 
-    const bool wantSingle = (A.type() == ValueType::SINGLE || B.type() == ValueType::SINGLE);
+    const bool wantSingle = detail::isSingleFloat(A) || detail::isSingleFloat(B);
     Value Aw = sys::widenSingleToDouble(A, mr);
     Value Bw = sys::widenSingleToDouble(B, mr);
     if (!isSymmetricApprox(Aw, 1e-8) || !isSymmetricApprox(Bw, 1e-8))
@@ -426,7 +427,7 @@ Value polyOfMatrix(const Value &a, keel::Allocator *mr)
     if (m != n)
         throw Error("poly: matrix must be square (use poly(roots) for vector input)",
                     0, 0, "poly", "", "numkit:poly:notSquare");
-    const bool wantSingle = (a.type() == ValueType::SINGLE);
+    const bool wantSingle = detail::isSingleFloat(a);
     if (n == 0) {
         auto out = Value::matrix(1, 1, ValueType::DOUBLE, mr);
         out.doubleDataMut()[0] = 1.0;
@@ -445,8 +446,7 @@ Value polyOfMatrix(const Value &a, keel::Allocator *mr)
 
     auto out = Value::matrixUninit(1, n + 1, ValueType::COMPLEX, mr);
     (void)stem::poly::from_roots_into(evView, {out.complexDataMut(), n + 1});
-    if (wantSingle) out.setSingleComplex(true);
-    return sys::narrowComplexIfReal(out, mr);
+    return sys::narrowComplexIfReal(sys::narrowDoubleToSingleIf(out, wantSingle, mr), mr);
 }
 
 void eig(const Value &a, const Value &opt1, const Value &opt2,

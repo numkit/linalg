@@ -36,8 +36,8 @@ void ordqz_select(const Value &aa, const Value &bb, const Value &q, const Value 
     if (select.numel() != n)
         throw Error("ordqz: select must have length n", 0, 0, "ordqz", "", "numkit:ordqz:badSelect");
 
-    const bool wantSingle = aa.type() == ValueType::SINGLE || bb.type() == ValueType::SINGLE
-        || q.type() == ValueType::SINGLE || z.type() == ValueType::SINGLE;
+    const bool wantSingle = detail::isSingleFloat(aa) || detail::isSingleFloat(bb)
+        || detail::isSingleFloat(q) || detail::isSingleFloat(z);
     const ValueType rtype = wantSingle ? ValueType::SINGLE : ValueType::DOUBLE;
     if (n == 0) {
         if (!outs.empty()) outs[0] = Value::matrix(0, 0, rtype, mr);

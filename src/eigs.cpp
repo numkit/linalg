@@ -39,7 +39,7 @@ void parseSigmaOpt(const Value &sigma, keel::linalg::EigsSigmaMode &mode, keel::
     }
     if (sigma.isNumeric() && sigma.isScalar()) {
         mode = keel::linalg::EigsSigmaMode::Shift;
-        shiftVal = sigma.isComplex() ? sigma.complexData()[0] : keel::c64(sigma.toScalar(), 0.0);
+        shiftVal = sigma.isComplex() ? sigma.toComplexScalar() : keel::c64(sigma.toScalar(), 0.0);
     }
 }
 
@@ -82,7 +82,7 @@ Value eigs_values_impl(const Value &A, keel::usize k, const Value &sigma, keel::
     if (n != keel::as<keel::usize>(A.dims().dim(1)))
         throw Error("eigs: matrix must be square", 0, 0, "eigs", "", "numkit:eigs:notSquare");
 
-    const bool wantSingle = A.type() == ValueType::SINGLE;
+    const bool wantSingle = detail::isSingleFloat(A);
     if (n == 0 || k == 0)
         return Value::matrix(0, 1, wantSingle ? ValueType::SINGLE : ValueType::DOUBLE, mr);
     if (k > n) k = n;
@@ -115,7 +115,7 @@ keel::Tuple<Value, Value> eigs_vd_impl(const Value &A, keel::usize k, const Valu
     if (n != keel::as<keel::usize>(A.dims().dim(1)))
         throw Error("eigs: matrix must be square", 0, 0, "eigs", "", "numkit:eigs:notSquare");
 
-    const bool wantSingle = A.type() == ValueType::SINGLE;
+    const bool wantSingle = detail::isSingleFloat(A);
     const ValueType rtype = wantSingle ? ValueType::SINGLE : ValueType::DOUBLE;
     if (n == 0 || k == 0) {
         return {Value::matrix(0, 0, rtype, mr),
@@ -142,7 +142,7 @@ keel::Tuple<Value, Value> eigs_gen_vd_impl(const Value &A, const Value &B, keel:
         throw Error("eigs: A and B must be square matrices of the same size",
                     0, 0, "eigs", "", "numkit:eigs:notSquare");
 
-    const bool wantSingle = (A.type() == ValueType::SINGLE || B.type() == ValueType::SINGLE);
+    const bool wantSingle = detail::isSingleFloat(A) || detail::isSingleFloat(B);
     const ValueType rtype = wantSingle ? ValueType::SINGLE : ValueType::DOUBLE;
     if (n == 0 || k == 0) {
         return {Value::matrix(0, 0, rtype, mr),
@@ -237,7 +237,7 @@ void svds(const Value &a, const Value &k_val, const Value &sigma, const Value &o
     const keel::usize m = keel::as<keel::usize>(a.dims().dim(0));
     const keel::usize n = keel::as<keel::usize>(a.dims().dim(1));
     const keel::usize min_mn = keel::min(m, n);
-    const bool wantSingle = a.type() == ValueType::SINGLE;
+    const bool wantSingle = detail::isSingleFloat(a);
     const ValueType rtype = wantSingle ? ValueType::SINGLE : ValueType::DOUBLE;
 
     if (outs.size() <= 1u) {

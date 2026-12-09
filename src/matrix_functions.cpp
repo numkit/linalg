@@ -31,7 +31,7 @@ Value funm_eval(const Value &A, keel::FunctionRef<keel::c64(keel::c64)> f, keel:
     const keel::usize n = keel::as<keel::usize>(A.dims().dim(0));
     if (n != keel::as<keel::usize>(A.dims().dim(1)))
         throw Error("funm: matrix must be square", 0, 0, "funm", "", "numkit:funm:notSquare");
-    const bool wantSingle = A.type() == ValueType::SINGLE;
+    const bool wantSingle = detail::isSingleFloat(A);
     if (n == 0) return Value::matrix(0, 0, wantSingle ? ValueType::SINGLE : ValueType::DOUBLE, mr);
 
     Value Aw = sys::widenSingleToDouble(A, mr);
@@ -76,7 +76,7 @@ Value expm(const Value &a, keel::Allocator *mr)
                     0, 0, "expm", "", "numkit:expm:notSquare");
     if (n == 0) return Value::matrix(0, 0, a.type(), mr);
 
-    const bool wantSingle = a.type() == ValueType::SINGLE;
+    const bool wantSingle = detail::isSingleFloat(a);
     Value Aw = sys::widenSingleToDouble(a, mr);
 
     if (Aw.isComplex()) {
@@ -87,7 +87,7 @@ Value expm(const Value &a, keel::Allocator *mr)
                 mr).is_ok())
             throw Error("expm: Pade denominator is singular",
                         0, 0, "expm", "", "numkit:expm:singular");
-        return sys::narrowComplexIfReal(out, mr);
+        return sys::narrowDoubleToSingleIf(sys::narrowComplexIfReal(out, mr), wantSingle, mr);
     }
 
     auto out = Value::matrix(n, n, ValueType::DOUBLE, mr);
@@ -108,7 +108,7 @@ Value sqrtm(const Value &a, keel::Allocator *mr)
     const keel::usize n = keel::as<keel::usize>(a.dims().dim(0));
     if (n != keel::as<keel::usize>(a.dims().dim(1)))
         throw Error("sqrtm: matrix must be square", 0, 0, "sqrtm", "", "numkit:sqrtm:notSquare");
-    const bool wantSingle = a.type() == ValueType::SINGLE;
+    const bool wantSingle = detail::isSingleFloat(a);
     if (n == 0) return Value::matrix(0, 0, wantSingle ? ValueType::SINGLE : ValueType::DOUBLE, mr);
 
     if (!a.isComplex()) {
@@ -147,7 +147,7 @@ Value sylvester(const Value &a, const Value &b, const Value &c, keel::Allocator 
     keel::ArenaTemp scratch = keel::get_scratch(mr);
     auto checkSylvArg = [&](const Value &v) {
         const ValueType vt = v.type();
-        if (vt != ValueType::DOUBLE && vt != ValueType::COMPLEX && vt != ValueType::SINGLE)
+        if (vt != ValueType::DOUBLE && vt != ValueType::COMPLEX && vt != ValueType::COMPLEX_SINGLE && vt != ValueType::SINGLE)
             throw Error(keel::format("sylvester: inputs must be single or double (got a {} array).",
                                      mtypeName(vt)),
                         0, 0, "sylvester", "", "numkit:sylvester:inputType");
@@ -161,8 +161,8 @@ Value sylvester(const Value &a, const Value &b, const Value &c, keel::Allocator 
     checkSylvArg(a);
     checkSylvArg(b);
     checkSylvArg(c);
-    const bool wantSingle = a.type() == ValueType::SINGLE
-        || b.type() == ValueType::SINGLE || c.type() == ValueType::SINGLE;
+    const bool wantSingle = detail::isSingleFloat(a)
+        || detail::isSingleFloat(b) || detail::isSingleFloat(c);
     if (a.dims().ndim() != 2 || b.dims().ndim() != 2 || c.dims().ndim() != 2)
         throw Error("sylvester: inputs must be 2D matrices", 0, 0, "sylvester", "", "numkit:sylvester:notMatrix");
     const keel::usize m = keel::as<keel::usize>(a.dims().dim(0));
@@ -201,7 +201,7 @@ Value sylvester(const Value &a, const Value &b, const Value &c, keel::Allocator 
             return wantSingle ? sys::narrowDoubleToSingle(r, mr) : r;
         }
         keel::fill_n(out.complexDataMut(), m * n, keel::c64(qnan, qnan));
-        return out;
+        return sys::narrowDoubleToSingleIf(out, wantSingle, mr);
     }
 
     Value res = sys::narrowComplexIfReal(keel::move(out), mr);
@@ -210,10 +210,7 @@ Value sylvester(const Value &a, const Value &b, const Value &c, keel::Allocator 
         keel::vmath::real(res.complexData(), r.doubleDataMut(), m * n);
         res = keel::move(r);
     }
-    if (wantSingle && !res.isComplex()) {
-        return sys::narrowDoubleToSingle(res, mr);
-    }
-    return res;
+    return sys::narrowDoubleToSingleIf(res, wantSingle, mr);
 }
 
 Value logm(const Value &a, keel::Allocator *mr)
@@ -224,7 +221,7 @@ Value logm(const Value &a, keel::Allocator *mr)
     const keel::usize n = keel::as<keel::usize>(a.dims().dim(0));
     if (n != keel::as<keel::usize>(a.dims().dim(1)))
         throw Error("logm: matrix must be square", 0, 0, "logm", "", "numkit:logm:notSquare");
-    const bool wantSingle = a.type() == ValueType::SINGLE;
+    const bool wantSingle = detail::isSingleFloat(a);
     if (n == 0) return Value::matrix(0, 0, wantSingle ? ValueType::SINGLE : ValueType::DOUBLE, mr);
 
     Value Aw = sys::widenSingleToDouble(a, mr);
@@ -247,6 +244,7 @@ Value expmv(const Value &t, const Value &a, const Value &v, keel::Allocator *mr)
     {
         const ValueType vt = v.type();
         if (vt != ValueType::DOUBLE && vt != ValueType::COMPLEX
+            && vt != ValueType::COMPLEX_SINGLE
             && vt != ValueType::SINGLE && vt != ValueType::LOGICAL
             && vt != ValueType::CHAR && !isIntegerType(vt))
             throw Error(keel::format("expmv: input 3 (v) must be a numeric, logical or"

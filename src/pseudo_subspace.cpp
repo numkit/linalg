@@ -23,7 +23,7 @@ Value pinv_impl(const Value &a, keel::f64 tol, keel::Allocator *mr)
 {
     argcheck::requireFloat(a, "pinv", "A", 1);
     argcheck::require2DMatrix(a, "pinv", "A", 1, "notMatrix", "pagepinv");
-    const bool wantSingle = (a.type() == ValueType::SINGLE);
+    const bool wantSingle = detail::isSingleFloat(a);
     const Value Aw = sys::widenSingleToDouble(a, mr);
     auto [U, S, V] = detail::svd_decompose(Aw, mr);
     const keel::usize m = keel::as<keel::usize>(Aw.dims().dim(0));
@@ -65,7 +65,7 @@ Value orth(const Value &a, const Value &tol, keel::Allocator *mr)
     argcheck::requireFloat(a, "orth", "A", 1);
     argcheck::require2DMatrix(a, "orth", "A", 1, "notMatrix", "pagesvd");
     const keel::f64 tolVal = tol.isUnset() ? -1.0 : tol.toScalar();
-    const bool wantSingle = (a.type() == ValueType::SINGLE);
+    const bool wantSingle = detail::isSingleFloat(a);
     const Value Aw = sys::widenSingleToDouble(a, mr);
     auto [U, S, V] = detail::svd_decompose(Aw, mr);
     (void)V;
@@ -86,7 +86,7 @@ Value null(const Value &a, const Value &tol, keel::Allocator *mr)
     argcheck::requireFloat(a, "null", "A", 1);
     argcheck::require2DMatrix(a, "null", "A", 1, "notMatrix");
     const keel::f64 tolVal = tol.isUnset() ? -1.0 : tol.toScalar();
-    const bool wantSingle = (a.type() == ValueType::SINGLE);
+    const bool wantSingle = detail::isSingleFloat(a);
     const Value Aw = sys::widenSingleToDouble(a, mr);
     auto [U, S, V] = detail::svd_decompose(Aw, mr);
     (void)U;
@@ -115,7 +115,7 @@ Value subspace(const Value &a, const Value &b, keel::Allocator *mr)
         throw Error("subspace: inputs must have the same number of rows",
                     0, 0, "subspace", "", "numkit:subspace:dimMismatch");
 
-    const bool wantSingle = (a.type() == ValueType::SINGLE || b.type() == ValueType::SINGLE);
+    const bool wantSingle = detail::isSingleFloat(a) || detail::isSingleFloat(b);
     auto Qa = sys::widenSingleToDouble(orth(a, Value(), mr), mr);
     auto Qb = sys::widenSingleToDouble(orth(b, Value(), mr), mr);
     const keel::usize na = keel::as<keel::usize>(Qa.dims().dim(1));

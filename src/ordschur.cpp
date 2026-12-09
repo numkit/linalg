@@ -29,6 +29,7 @@ void ordschur_select(const Value &u, const Value &t, const Value &select,
     {
         const ValueType st = select.type();
         if (st != ValueType::DOUBLE && st != ValueType::COMPLEX
+            && st != ValueType::COMPLEX_SINGLE
             && st != ValueType::SINGLE && st != ValueType::LOGICAL
             && !isIntegerType(st))
             throw Error(keel::format("ordschur: input 3 (select) must be a numeric or"
@@ -47,7 +48,7 @@ void ordschur_select(const Value &u, const Value &t, const Value &select,
     if (select.numel() != n)
         throw Error("ordschur: select must have length n", 0, 0, "ordschur", "", "numkit:ordschur:badSelect");
 
-    const bool wantSingle = u.type() == ValueType::SINGLE || t.type() == ValueType::SINGLE;
+    const bool wantSingle = detail::isSingleFloat(u) || detail::isSingleFloat(t);
     const ValueType rtype = wantSingle ? ValueType::SINGLE : ValueType::DOUBLE;
     if (n == 0) {
         if (!outs.empty()) outs[0] = Value::matrix(0, 0, rtype, mr);

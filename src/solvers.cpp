@@ -34,7 +34,7 @@ Value lsqminnorm_impl(const Value &A, const Value &B, bool have_tol, keel::f64 t
         throw Error("lsqminnorm: A and B must have same number of rows",
                     0, 0, "lsqminnorm", "", "numkit:lsqminnorm:DimMismatch");
 
-    const bool wantSingle = A.type() == ValueType::SINGLE || B.type() == ValueType::SINGLE;
+    const bool wantSingle = detail::isSingleFloat(A) || detail::isSingleFloat(B);
     Value Ap = sys::widenSingleToDouble(detail::pinv_impl(A, have_tol ? tol_user : -1.0, mr), mr);
     Value Bw = sys::widenSingleToDouble(B, mr);
     const keel::usize N = Ap.dims().rows();
@@ -84,7 +84,7 @@ Value linsolve(const Value &a, const Value &b, const Value &opts, keel::Allocato
         throw Error("linsolve: A and B must have the same number of rows",
                     0, 0, "linsolve", "", "numkit:linsolve:badDims");
 
-    const bool wantSingle = a.type() == ValueType::SINGLE || b.type() == ValueType::SINGLE;
+    const bool wantSingle = detail::isSingleFloat(a) || detail::isSingleFloat(b);
     Value Aw = sys::widenSingleToDouble(a, mr);
     Value Bw = sys::widenSingleToDouble(b, mr);
 

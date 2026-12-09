@@ -32,7 +32,7 @@ Value gsvd_values(const Value &A, const Value &B, keel::Allocator *mr)
     if (keel::as<keel::usize>(Bc.dims().dim(1)) != n)
         throw Error("gsvd: A and B must have the same number of columns", 0, 0, "gsvd", "", "numkit:gsvd:badDims");
 
-    const bool wantSingle = Ac.type() == ValueType::SINGLE || Bc.type() == ValueType::SINGLE;
+    const bool wantSingle = detail::isSingleFloat(Ac) || detail::isSingleFloat(Bc);
     if (m == 0 || n == 0 || p == 0)
         return Value::matrix(0, 1, wantSingle ? ValueType::SINGLE : ValueType::DOUBLE, mr);
 
@@ -74,7 +74,7 @@ void gsvd_full_impl(const Value &A, const Value &B, keel::MutArrayRef<Value> out
     if (keel::as<keel::usize>(Bc.dims().dim(1)) != n)
         throw Error("gsvd: A and B must have the same number of columns", 0, 0, "gsvd", "", "numkit:gsvd:badDims");
 
-    const bool wantSingle = Ac.type() == ValueType::SINGLE || Bc.type() == ValueType::SINGLE;
+    const bool wantSingle = detail::isSingleFloat(Ac) || detail::isSingleFloat(Bc);
     const ValueType rtype = wantSingle ? ValueType::SINGLE : ValueType::DOUBLE;
     auto emit = [&](Value U, Value V, Value X, Value C, Value S) {
         if (!outs.empty()) outs[0] = keel::move(U);

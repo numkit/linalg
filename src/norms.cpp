@@ -21,7 +21,7 @@ namespace detail {
 Value norm_value(const Value &x, keel::f64 p, keel::Allocator *mr)
 {
     argcheck::requireFloat(x, "norm", "x", 1);
-    const bool wantSingle = x.type() == ValueType::SINGLE;
+    const bool wantSingle = detail::isSingleFloat(x);
     if (x.numel() == 0)
         return sys::narrowDoubleToSingleIf(Value::scalar(0.0, mr), wantSingle, mr);
 
@@ -57,7 +57,7 @@ Value norm_value(const Value &x, keel::f64 p, keel::Allocator *mr)
 Value norm_inf(const Value &x, keel::Allocator *mr)
 {
     argcheck::requireFloat(x, "norm", "x", 1);
-    const bool wantSingle = x.type() == ValueType::SINGLE;
+    const bool wantSingle = detail::isSingleFloat(x);
     if (x.numel() == 0)
         return sys::narrowDoubleToSingleIf(Value::scalar(0.0, mr), wantSingle, mr);
     keel::ArenaTemp scratch = keel::get_scratch(mr);
@@ -80,7 +80,7 @@ Value norm_inf(const Value &x, keel::Allocator *mr)
 Value norm_fro(const Value &x, keel::Allocator *mr)
 {
     argcheck::requireFloat(x, "norm", "x", 1);
-    const bool wantSingle = x.type() == ValueType::SINGLE;
+    const bool wantSingle = detail::isSingleFloat(x);
     const keel::usize n = x.numel();
     if (n == 0)
         return sys::narrowDoubleToSingleIf(Value::scalar(0.0, mr), wantSingle, mr);
@@ -97,7 +97,7 @@ Value vecnorm_impl(const Value &A, keel::f64 p, keel::i32 dim, keel::Allocator *
     if (A.dims().ndim() > 2)
         throw Error("vecnorm: 3-D arrays not supported",
                     0, 0, "vecnorm", "", "numkit:vecnorm:3D");
-    const bool wantSingle = A.type() == ValueType::SINGLE;
+    const bool wantSingle = detail::isSingleFloat(A);
     const keel::usize R = A.dims().rows();
     const keel::usize C = A.dims().cols();
 

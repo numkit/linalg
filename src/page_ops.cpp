@@ -71,7 +71,7 @@ Value pageinv(const Value &a, keel::Allocator *mr)
     if (m != n)
         throw Error("pageinv: each page must be square",
                     0, 0, "pageinv", "", "numkit:pageinv:notSquare");
-    const bool wantSingle = a.type() == ValueType::SINGLE;
+    const bool wantSingle = detail::isSingleFloat(a);
     if (a.dims().ndim() == 2)
         return inv(a, mr);
     auto out = makePageOutput(m, n, pages, true, ValueType::DOUBLE, mr);
@@ -110,7 +110,7 @@ void pageeig(const Value &a, keel::MutArrayRef<Value> outs, keel::Allocator *mr)
         throw Error("pageeig: each page must be square",
                     0, 0, "pageeig", "", "numkit:pageeig:notSquare");
 
-    const bool wantSingle = a.type() == ValueType::SINGLE;
+    const bool wantSingle = detail::isSingleFloat(a);
     if (outs.size() <= 1u) {
         if (a.dims().ndim() == 2) {
             Value res;
@@ -169,7 +169,7 @@ void pagesvd(const Value &a, keel::MutArrayRef<Value> outs, keel::Allocator *mr)
     argcheck::requireFloat(a, "pagesvd", "A", 1);
     auto [m, n, pages] = pageShape(a, "pagesvd");
     const keel::usize k = keel::min(m, n);
-    const bool wantSingle = a.type() == ValueType::SINGLE;
+    const bool wantSingle = detail::isSingleFloat(a);
 
     if (outs.size() <= 1u) {
         if (a.dims().ndim() == 2) {
@@ -215,7 +215,7 @@ Value pagepinv(const Value &a, const Value &tol, keel::Allocator *mr)
     auto [m, n, pages] = pageShape(a, "pagepinv");
     const keel::f64 tolVal = tol.isUnset() ? -1.0 : tol.toScalar();
 
-    const bool wantSingle = a.type() == ValueType::SINGLE;
+    const bool wantSingle = detail::isSingleFloat(a);
     if (a.dims().ndim() == 2)
         return detail::pinv_impl(a, tolVal, mr);
 
@@ -247,7 +247,7 @@ Value pagenorm(const Value &a, const Value &p_val, keel::Allocator *mr)
         }
     }
 
-    const bool wantSingle = a.type() == ValueType::SINGLE;
+    const bool wantSingle = detail::isSingleFloat(a);
     if (a.dims().ndim() == 2) {
         if (isFro) return detail::norm_fro(a, mr);
         if (keel::is_inf(p) && p > 0.0) return detail::norm_inf(a, mr);
@@ -288,7 +288,7 @@ Value pagemldivide(const Value &a, const Value &b, keel::Allocator *mr)
     if (a.dims().ndim() == 2 && b.dims().ndim() == 2)
         return linsolve(a, b, Value(), mr);
 
-    const bool wantSingle = a.type() == ValueType::SINGLE || b.type() == ValueType::SINGLE;
+    const bool wantSingle = detail::isSingleFloat(a) || detail::isSingleFloat(b);
     const bool anyCx = a.isComplex() || b.isComplex();
     const ValueType outT = anyCx ? ValueType::COMPLEX : ValueType::DOUBLE;
     auto out = Value::matrix3d(nA, nB, pages, outT, mr);
@@ -328,7 +328,7 @@ Value pagemrdivide(const Value &a, const Value &b, keel::Allocator *mr)
         throw Error("pagemrdivide: column counts of A and B must match",
                     0, 0, "pagemrdivide", "", "numkit:pagemrdivide:badCols");
 
-    const bool wantSingle = a.type() == ValueType::SINGLE || b.type() == ValueType::SINGLE;
+    const bool wantSingle = detail::isSingleFloat(a) || detail::isSingleFloat(b);
     const bool any3d = a.dims().ndim() == 3 || b.dims().ndim() == 3;
     const bool anyCx = a.isComplex() || b.isComplex();
     const ValueType outT = anyCx ? ValueType::COMPLEX : ValueType::DOUBLE;
@@ -373,7 +373,7 @@ Value pagelsqminnorm(const Value &a, const Value &b, const Value &tol, keel::All
     if (a.dims().ndim() == 2 && b.dims().ndim() == 2)
         return detail::lsqminnorm_impl(a, b, have_tol, tol_user, mr);
 
-    const bool wantSingle = a.type() == ValueType::SINGLE || b.type() == ValueType::SINGLE;
+    const bool wantSingle = detail::isSingleFloat(a) || detail::isSingleFloat(b);
     auto out = Value::matrix3d(nA, nB, pages, ValueType::DOUBLE, mr);
     const keel::usize pa = (a.dims().ndim() == 2) ? 1 : keel::as<keel::usize>(a.dims().dim(2));
     const keel::usize pb = (b.dims().ndim() == 2) ? 1 : keel::as<keel::usize>(b.dims().dim(2));

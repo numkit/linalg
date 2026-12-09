@@ -22,6 +22,12 @@
 
 namespace numkit::linalg::detail {
 
+[[nodiscard]] inline bool isSingleFloat(const Value &v) noexcept
+{
+    const ValueType t = v.type();
+    return t == ValueType::SINGLE || t == ValueType::COMPLEX_SINGLE;
+}
+
 inline keel::f64 defaultRankTol(keel::usize m, keel::usize n, keel::f64 sigma_max, bool isSingle = false)
 {
     const keel::f64 u = isSingle
@@ -55,7 +61,7 @@ inline void packSquareMatrixSequence(const Value &a0, const Value &a1,
         if (m.dims().ndim() != 2)
             throw Error(keel::format("{}: coefficient matrices must be 2D square", fn),
                         0, 0, fn, "", keel::format("numkit:{}:notMatrix", fn));
-        if (m.type() == ValueType::SINGLE || (m.isComplex() && m.isSingleComplex()))
+        if (isSingleFloat(m))
             anySingleOut = true;
         if (m.isComplex()) anyComplexOut = true;
     }

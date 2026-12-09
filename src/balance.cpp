@@ -39,7 +39,7 @@ void balance(const Value &a, const Value &opt, keel::MutArrayRef<Value> outs, ke
                         0, 0, "balance", "", "numkit:balance:BadOpt");
     }
 
-    const bool wantSingle = (a.type() == ValueType::SINGLE);
+    const bool wantSingle = detail::isSingleFloat(a);
     const Value Aw = sys::widenSingleToDouble(a, mr);
     Value B = Value::matrix(n, n, Aw.type(), mr);
     Value d_col;

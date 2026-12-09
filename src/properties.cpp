@@ -102,7 +102,7 @@ Value condeig_vector(const Value &A, keel::Allocator *mr)
     if (m != n)
         throw Error("condeig: matrix must be square",
                     0, 0, "condeig", "", "numkit:condeig:notSquare");
-    const bool wantSingle = A.type() == ValueType::SINGLE;
+    const bool wantSingle = detail::isSingleFloat(A);
     if (n == 0)
         return Value::matrix(0, 1, wantSingle ? ValueType::SINGLE : ValueType::DOUBLE, mr);
 
@@ -141,22 +141,22 @@ Value inv(const Value &a, keel::Allocator *mr)
     if (m == 0)
         return Value::matrix(0, 0, a.type(), mr);
 
+    const bool wantSingle = detail::isSingleFloat(a);
+    Value Aw = sys::widenSingleToDouble(a, mr);
+
     keel::ArenaTemp scratch = keel::get_scratch(mr);
-    if (a.isComplex()) {
+    if (Aw.isComplex()) {
         Value I_val = Value::eye(n, ValueType::COMPLEX, scratch.allocator());
         const keel::c64 *iPtr = (n == 1u) ? nullptr : I_val.complexData();
         const keel::c64 oneC(1.0, 0.0);
         Value out = Value::complexMatrix(n, n, mr);
-        if (!keel::linalg::lapack::la_solve(n, n, n, a.complexData(), n, iPtr ? iPtr : &oneC, n,
+        if (!keel::linalg::lapack::la_solve(n, n, n, Aw.complexData(), n, iPtr ? iPtr : &oneC, n,
                                             out.complexDataMut(), n, mr)) {
             const keel::f64 inf = keel::Limits<keel::f64>::infinity();
             keel::fill_n(out.complexDataMut(), n * n, keel::c64(inf, 0.0));
         }
-        return sys::narrowComplexIfReal(out, mr);
+        return sys::narrowDoubleToSingleIf(sys::narrowComplexIfReal(out, mr), wantSingle, mr);
     }
-
-    const bool wantSingle = a.type() == ValueType::SINGLE;
-    Value Aw = sys::widenSingleToDouble(a, mr);
 
     Value I_val = Value::eye(n, ValueType::DOUBLE, scratch.allocator());
     const keel::f64 oneD = 1.0;
@@ -175,6 +175,7 @@ Value trace(const Value &a, keel::Allocator *mr)
 {
     const ValueType t = a.type();
     if (t != ValueType::DOUBLE && t != ValueType::COMPLEX
+        && t != ValueType::COMPLEX_SINGLE
         && t != ValueType::SINGLE && t != ValueType::LOGICAL
         && !isIntegerType(t))
         throw Error(keel::format("trace: input 1 (A) must be a numeric or logical matrix"
@@ -187,7 +188,9 @@ Value trace(const Value &a, keel::Allocator *mr)
     keel::ArenaTemp scratch = keel::get_scratch(mr);
     if (a.isComplex()) {
         const keel::c64 s = keel::linalg::matrix_trace(a.viewMatComplex(scratch));
-        return numkit::narrowComplex(Value::complexScalar(s, mr), mr);
+        return sys::narrowDoubleToSingleIf(
+            numkit::narrowComplex(Value::complexScalar(s, mr), mr),
+            t == ValueType::COMPLEX_SINGLE, mr);
     }
     const keel::f64 s = keel::linalg::matrix_trace(a.viewMatDouble(scratch));
     return sys::narrowDoubleToSingleIf(Value::scalar(s, mr), t == ValueType::SINGLE, mr);
@@ -204,7 +207,7 @@ Value det(const Value &a, keel::Allocator *mr)
     if (m != n)
         throw Error("det: matrix must be square",
                     0, 0, "det", "", "numkit:det:notSquare");
-    const bool wantSingle = a.type() == ValueType::SINGLE;
+    const bool wantSingle = detail::isSingleFloat(a);
     if (m == 0)
         return sys::narrowDoubleToSingleIf(Value::scalar(1.0, mr), wantSingle, mr);
 
@@ -213,10 +216,11 @@ Value det(const Value &a, keel::Allocator *mr)
         keel::Array<keel::c64> A_buf = a.toComplexArray(scratch.allocator());
         keel::Array<keel::i32> piv(n, scratch.allocator());
         if (!keel::linalg::lapack::lu_factor(n, n, A_buf.data(), n, piv.data()))
-            return Value::scalar(0.0, mr);
+            return sys::narrowDoubleToSingleIf(Value::scalar(0.0, mr), wantSingle, mr);
         const keel::c64 prod = keel::linalg::det_from_lu(
             keel::MatRef<keel::c64>({A_buf.data(), n * n}, n, n), piv.as_ref());
-        return sys::narrowComplexIfReal(Value::complexScalar(prod, mr), mr);
+        return sys::narrowDoubleToSingleIf(
+            sys::narrowComplexIfReal(Value::complexScalar(prod, mr), mr), wantSingle, mr);
     }
 
     Value Aw = sys::widenSingleToDouble(a, mr);
@@ -235,7 +239,7 @@ Value rank(const Value &a, const Value &tol, keel::Allocator *mr)
     argcheck::requireFloat(a, "rank", "A", 1);
     argcheck::require2DMatrix(a, "rank", "A", 1, "notMatrix", "pagesvd");
     const keel::f64 tolVal = tol.isUnset() ? -1.0 : tol.toScalar();
-    const bool isSingle = a.type() == ValueType::SINGLE;
+    const bool isSingle = detail::isSingleFloat(a);
     Value Aw = sys::widenSingleToDouble(a, mr);
     auto sv = detail::svd_values(Aw, mr);
     const keel::usize k = sv.numel();
@@ -276,13 +280,14 @@ Value normest(const Value &a, keel::Allocator *mr)
 {
     const ValueType t = a.type();
     if (t != ValueType::DOUBLE && t != ValueType::COMPLEX
+        && t != ValueType::COMPLEX_SINGLE
         && t != ValueType::SINGLE && t != ValueType::LOGICAL
         && t != ValueType::CHAR)
         throw Error(keel::format("normest: input 1 (A) must be a double, single, logical"
                                  " or char matrix (got a {} {} array).",
                                  a.shapeString(), mtypeName(t)),
                     0, 0, "normest", "", "numkit:normest:inputType");
-    const bool wantSingle = t == ValueType::SINGLE;
+    const bool wantSingle = detail::isSingleFloat(a);
     auto sv = detail::svd_values(sys::widenToFloat64(a, mr), mr);
     if (sv.numel() == 0)
         return sys::narrowDoubleToSingleIf(Value::scalar(0.0, mr), wantSingle, mr);
@@ -298,7 +303,7 @@ Value rcond(const Value &a, keel::Allocator *mr)
     if (M != N)
         throw Error("rcond: matrix must be square",
                     0, 0, "rcond", "", "numkit:rcond:NotSquare");
-    const bool wantSingle = a.type() == ValueType::SINGLE;
+    const bool wantSingle = detail::isSingleFloat(a);
     if (M == 0)
         return sys::narrowDoubleToSingleIf(Value::scalar(keel::Limits<keel::f64>::infinity(), mr), wantSingle, mr);
 
