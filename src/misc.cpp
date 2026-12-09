@@ -51,7 +51,7 @@ void rref(const Value &a, const Value &tol, keel::MutArrayRef<Value> outs, keel:
         return;
     }
 
-    const Value Aw = sys::widenSingleToDouble(a, mr);
+    const Value Aw = numkit::widenSingleToDouble(a, mr);
     keel::ArenaTemp scratch = keel::get_scratch(mr);
     keel::Array<keel::usize> piv_cols(keel::min(M, N), scratch.allocator());
 
@@ -64,9 +64,9 @@ void rref(const Value &a, const Value &tol, keel::MutArrayRef<Value> outs, keel:
             keel::MutMatRef<keel::c64>({R.complexDataMut(), M * N}, M, N),
             cutoff,
             keel::MutArrayRef<keel::usize>(piv_cols.data(), piv_cols.size())).value_or(0);
-        R = sys::narrowComplexIfReal(R, mr);
+        R = numkit::narrowComplexIfReal(R, mr);
         if (!outs.empty())
-            outs[0] = sys::narrowDoubleToSingleIf(R, wantSingle, mr);
+            outs[0] = numkit::narrowDoubleToSingleIf(R, wantSingle, mr);
         if (outs.size() >= 2u) {
             outs[1] = (rankVal == 0u)
                 ? Value::matrix(0u, 0u, ValueType::DOUBLE, mr)
@@ -85,7 +85,7 @@ void rref(const Value &a, const Value &tol, keel::MutArrayRef<Value> outs, keel:
         keel::MutArrayRef<keel::usize>(piv_cols.data(), piv_cols.size())).value_or(0);
 
     if (!outs.empty())
-        outs[0] = sys::narrowDoubleToSingleIf(R, wantSingle, mr);
+        outs[0] = numkit::narrowDoubleToSingleIf(R, wantSingle, mr);
     if (outs.size() >= 2u) {
         outs[1] = (rankVal == 0u)
             ? Value::matrix(0u, 0u, ValueType::DOUBLE, mr)
@@ -127,8 +127,8 @@ void planerot(const Value &x, keel::MutArrayRef<Value> outs, keel::Allocator *mr
         yd[0] = r;
         yd[1] = 0.0;
     }
-    if (!outs.empty()) outs[0] = sys::narrowDoubleToSingleIf(G, wantSingle, mr);
-    if (outs.size() >= 2u) outs[1] = sys::narrowDoubleToSingleIf(yo, wantSingle, mr);
+    if (!outs.empty()) outs[0] = numkit::narrowDoubleToSingleIf(G, wantSingle, mr);
+    if (outs.size() >= 2u) outs[1] = numkit::narrowDoubleToSingleIf(yo, wantSingle, mr);
 }
 
 } // namespace numkit::linalg

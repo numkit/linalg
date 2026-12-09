@@ -66,7 +66,7 @@ void ldl(const Value &a, const Value &opt1, const Value &opt2,
         return;
     }
 
-    const Value Aw = sys::widenSingleToDouble(a, mr);
+    const Value Aw = numkit::widenSingleToDouble(a, mr);
     keel::ArenaTemp scratch = keel::get_scratch(mr);
     if (Aw.isComplex()) {
         const keel::c64 *ad = Aw.complexData();
@@ -98,9 +98,9 @@ void ldl(const Value &a, const Value &opt1, const Value &opt2,
         Value D = Value::fromDiag(D_buf.as_ref(), n, n, ValueType::COMPLEX, mr);
         Value P = p_as_vector
             ? Value::colonRange(1.0, keel::as<keel::f64>(n), mr)
-            : sys::narrowDoubleToSingleIf(Value::eye(n, ValueType::DOUBLE, mr), wantSingle, mr);
-        emit(sys::narrowDoubleToSingleIf(sys::narrowComplexIfReal(L, mr), wantSingle, mr),
-             sys::narrowDoubleToSingleIf(sys::narrowComplexIfReal(D, mr), wantSingle, mr),
+            : numkit::narrowDoubleToSingleIf(Value::eye(n, ValueType::DOUBLE, mr), wantSingle, mr);
+        emit(numkit::narrowDoubleToSingleIf(numkit::narrowComplexIfReal(L, mr), wantSingle, mr),
+             numkit::narrowDoubleToSingleIf(numkit::narrowComplexIfReal(D, mr), wantSingle, mr),
              keel::move(P));
         return;
     }
@@ -129,9 +129,9 @@ void ldl(const Value &a, const Value &opt1, const Value &opt2,
     Value D = Value::fromDiag(D_buf.as_ref(), mr);
     Value P = p_as_vector
         ? Value::colonRange(1.0, keel::as<keel::f64>(n), mr)
-        : sys::narrowDoubleToSingleIf(Value::eye(n, ValueType::DOUBLE, mr), wantSingle, mr);
-    emit(sys::narrowDoubleToSingleIf(L, wantSingle, mr),
-         sys::narrowDoubleToSingleIf(D, wantSingle, mr),
+        : numkit::narrowDoubleToSingleIf(Value::eye(n, ValueType::DOUBLE, mr), wantSingle, mr);
+    emit(numkit::narrowDoubleToSingleIf(L, wantSingle, mr),
+         numkit::narrowDoubleToSingleIf(D, wantSingle, mr),
          keel::move(P));
 }
 

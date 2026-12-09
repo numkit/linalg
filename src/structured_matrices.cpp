@@ -12,7 +12,7 @@
 #include <keel/ref.h>
 #include <keel/string.h>
 #include <numkit/linalg.hpp>
-#include <numkit/sys/coercions.hpp>
+#include <numkit/value/coercions.hpp>
 
 #include "linalg_internal.hpp"
 #include <numkit/value/argcheck.hpp>
@@ -486,7 +486,7 @@ Value toeplitz(const Value &cV, const Value &rV, keel::Allocator *mr)
         auto out = Value::matrixUninit(m, n, ValueType::COMPLEX, mr);
         keel::linalg::toeplitz_complex(
             c, r, single1, mutMatView<keel::c64>(out.complexDataMut(), m, n));
-        return anySingle ? sys::narrowDoubleToSingle(out, mr) : out;
+        return anySingle ? numkit::narrowDoubleToSingle(out, mr) : out;
     }
 
     const keel::ArrayRef<keel::f64> c = cV.viewDouble(scratch);
@@ -523,7 +523,7 @@ Value hankel(const Value &cV, const Value &rV, keel::Allocator *mr)
         auto out = Value::matrixUninit(m, n, ValueType::COMPLEX, mr);
         keel::linalg::hankel_complex(
             c, r, mutMatView<keel::c64>(out.complexDataMut(), m, n));
-        return anySingle ? sys::narrowDoubleToSingle(out, mr) : out;
+        return anySingle ? numkit::narrowDoubleToSingle(out, mr) : out;
     }
 
     const keel::ArrayRef<keel::f64> c = cV.viewDouble(scratch);

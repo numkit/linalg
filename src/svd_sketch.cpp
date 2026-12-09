@@ -37,7 +37,7 @@ void svdsketch(const Value &a, const Value &tol, keel::MutArrayRef<Value> outs, 
         return;
     }
 
-    Value Aw = sys::widenSingleToDouble(a, mr);
+    Value Aw = numkit::widenSingleToDouble(a, mr);
     const keel::usize l = keel::min(min_mn, keel::as<keel::usize>(15));
 
     keel::ArenaTemp scratch = keel::get_scratch(mr);
@@ -70,9 +70,9 @@ void svdsketch(const Value &a, const Value &tol, keel::MutArrayRef<Value> outs, 
     keel::copy_n(vBuf.data(), n * rankVal, Vr.doubleDataMut());
     auto Sr = Value::fromDiag(sBuf.as_ref().slice(0u, rankVal), mr);
 
-    if (!outs.empty()) outs[0] = sys::narrowDoubleToSingleIf(Ur, wantSingle, mr);
-    if (outs.size() >= 2u) outs[1] = sys::narrowDoubleToSingleIf(Sr, wantSingle, mr);
-    if (outs.size() >= 3u) outs[2] = sys::narrowDoubleToSingleIf(Vr, wantSingle, mr);
+    if (!outs.empty()) outs[0] = numkit::narrowDoubleToSingleIf(Ur, wantSingle, mr);
+    if (outs.size() >= 2u) outs[1] = numkit::narrowDoubleToSingleIf(Sr, wantSingle, mr);
+    if (outs.size() >= 3u) outs[2] = numkit::narrowDoubleToSingleIf(Vr, wantSingle, mr);
 }
 
 void svdappend(const Value &u, const Value &s, const Value &v,
@@ -91,10 +91,10 @@ void svdappend(const Value &u, const Value &s, const Value &v,
 
     const bool wantSingle = u.type() == ValueType::SINGLE || s.type() == ValueType::SINGLE
         || v.type() == ValueType::SINGLE || a_new.type() == ValueType::SINGLE;
-    Value Uw = sys::widenSingleToDouble(u, mr);
-    Value Sw = sys::widenSingleToDouble(s, mr);
-    Value Vw = sys::widenSingleToDouble(v, mr);
-    Value A_neww = sys::widenSingleToDouble(a_new, mr);
+    Value Uw = numkit::widenSingleToDouble(u, mr);
+    Value Sw = numkit::widenSingleToDouble(s, mr);
+    Value Vw = numkit::widenSingleToDouble(v, mr);
+    Value A_neww = numkit::widenSingleToDouble(a_new, mr);
 
     const keel::usize dim = k + p;
     const keel::usize n_new = n + p;
@@ -118,9 +118,9 @@ void svdappend(const Value &u, const Value &s, const Value &v,
 
     auto S_out = Value::fromDiag(sVec.as_ref(), mr);
 
-    if (!outs.empty()) outs[0] = sys::narrowDoubleToSingleIf(U_out, wantSingle, mr);
-    if (outs.size() >= 2u) outs[1] = sys::narrowDoubleToSingleIf(S_out, wantSingle, mr);
-    if (outs.size() >= 3u) outs[2] = sys::narrowDoubleToSingleIf(V_out, wantSingle, mr);
+    if (!outs.empty()) outs[0] = numkit::narrowDoubleToSingleIf(U_out, wantSingle, mr);
+    if (outs.size() >= 2u) outs[1] = numkit::narrowDoubleToSingleIf(S_out, wantSingle, mr);
+    if (outs.size() >= 3u) outs[2] = numkit::narrowDoubleToSingleIf(V_out, wantSingle, mr);
 }
 
 } // namespace numkit::linalg

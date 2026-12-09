@@ -11,12 +11,15 @@
 #include <keel/math.h>
 #include <keel/memory.h>
 #include <keel/string.h>
+#if defined(NUMKIT_WITH_THREADS)
+#include <keel/thread_pool.h>
+#endif
 #include <keel/tuple.h>
 #include <numkit/linalg.hpp>
-#include <numkit/sys/parallel_for.hpp>
 
 #include "linalg_internal.hpp"
 #include <numkit/value/argcheck.hpp>
+#include <numkit/value/coercions.hpp>
 #include <numkit/value/error.hpp>
 #include <numkit/value/value.hpp>
 
@@ -75,15 +78,16 @@ Value pageinv(const Value &a, keel::Allocator *mr)
     if (a.dims().ndim() == 2)
         return inv(a, mr);
     auto out = makePageOutput(m, n, pages, true, ValueType::DOUBLE, mr);
-    if (m == 0) return sys::narrowDoubleToSingleIf(out, wantSingle, mr);
+    if (m == 0) return numkit::narrowDoubleToSingleIf(out, wantSingle, mr);
 
     keel::ArenaTemp scratch = keel::get_scratch(mr);
     const keel::ArrayRef<keel::f64> aRef = a.viewDouble(scratch);
     const keel::MutArrayRef<keel::f64> outRef(out.doubleDataMut(), out.numel());
 
+#if defined(NUMKIT_WITH_THREADS)
     if (pages >= 2u && pages * m * n * n >= 8192u) {
         keel::Atomic<keel::u8> singularFlag(0u);
-        numkit::detail::parallel_for(pages, keel::usize{1},
+        keel::parallel_for(pages, keel::usize{1},
             [&](keel::usize p0, keel::usize p1) {
                 if (singularFlag.load(keel::MemoryOrder::Relaxed) != 0u) return;
                 keel::ArenaTemp wScratch = keel::get_scratch();
@@ -93,13 +97,14 @@ Value pageinv(const Value &a, keel::Allocator *mr)
         if (singularFlag.load(keel::MemoryOrder::Relaxed) != 0u)
             throw Error("pageinv: page is singular",
                         0, 0, "pageinv", "", "numkit:pageinv:singular");
-        return sys::narrowDoubleToSingleIf(out, wantSingle, mr);
+        return numkit::narrowDoubleToSingleIf(out, wantSingle, mr);
     }
+#endif
 
     if (!keel::linalg::batch_inv(aRef, n, 0u, pages, outRef, scratch.allocator()))
         throw Error("pageinv: page is singular",
                     0, 0, "pageinv", "", "numkit:pageinv:singular");
-    return sys::narrowDoubleToSingleIf(out, wantSingle, mr);
+    return numkit::narrowDoubleToSingleIf(out, wantSingle, mr);
 }
 
 void pageeig(const Value &a, keel::MutArrayRef<Value> outs, keel::Allocator *mr)
@@ -132,7 +137,7 @@ void pageeig(const Value &a, keel::MutArrayRef<Value> outs, keel::Allocator *mr)
             throw Error("pageeig: QR iteration failed to converge",
                         0, 0, "pageeig", "", "numkit:pageeig:qrNoConverge");
         }
-        if (!outs.empty()) outs[0] = sys::narrowDoubleToSingleIf(out, wantSingle, mr);
+        if (!outs.empty()) outs[0] = numkit::narrowDoubleToSingleIf(out, wantSingle, mr);
         return;
     }
 
@@ -160,8 +165,8 @@ void pageeig(const Value &a, keel::MutArrayRef<Value> outs, keel::Allocator *mr)
         throw Error("pageeig: QR iteration failed to converge",
                     0, 0, "pageeig", "", "numkit:pageeig:qrNoConverge");
     }
-    outs[0] = sys::narrowDoubleToSingleIf(V, wantSingle, mr);
-    outs[1] = sys::narrowDoubleToSingleIf(D, wantSingle, mr);
+    outs[0] = numkit::narrowDoubleToSingleIf(V, wantSingle, mr);
+    outs[1] = numkit::narrowDoubleToSingleIf(D, wantSingle, mr);
 }
 
 void pagesvd(const Value &a, keel::MutArrayRef<Value> outs, keel::Allocator *mr)
@@ -182,7 +187,7 @@ void pagesvd(const Value &a, keel::MutArrayRef<Value> outs, keel::Allocator *mr)
             a.viewDouble(scratch), m, n, pages,
             keel::MutArrayRef<keel::f64>(out.doubleDataMut(), out.numel()),
             scratch.allocator());
-        if (!outs.empty()) outs[0] = sys::narrowDoubleToSingleIf(out, wantSingle, mr);
+        if (!outs.empty()) outs[0] = numkit::narrowDoubleToSingleIf(out, wantSingle, mr);
         return;
     }
 
@@ -204,9 +209,9 @@ void pagesvd(const Value &a, keel::MutArrayRef<Value> outs, keel::Allocator *mr)
         keel::MutArrayRef<keel::f64>(S.doubleDataMut(), S.numel()),
         keel::MutArrayRef<keel::f64>(V.doubleDataMut(), V.numel()),
         scratch.allocator());
-    outs[0] = sys::narrowDoubleToSingleIf(U, wantSingle, mr);
-    outs[1] = sys::narrowDoubleToSingleIf(S, wantSingle, mr);
-    if (outs.size() >= 3u) outs[2] = sys::narrowDoubleToSingleIf(V, wantSingle, mr);
+    outs[0] = numkit::narrowDoubleToSingleIf(U, wantSingle, mr);
+    outs[1] = numkit::narrowDoubleToSingleIf(S, wantSingle, mr);
+    if (outs.size() >= 3u) outs[2] = numkit::narrowDoubleToSingleIf(V, wantSingle, mr);
 }
 
 Value pagepinv(const Value &a, const Value &tol, keel::Allocator *mr)
@@ -225,7 +230,7 @@ Value pagepinv(const Value &a, const Value &tol, keel::Allocator *mr)
         a.viewDouble(scratch), m, n, pages, tolVal, wantSingle,
         keel::MutArrayRef<keel::f64>(out.doubleDataMut(), out.numel()),
         scratch.allocator());
-    return sys::narrowDoubleToSingleIf(out, wantSingle, mr);
+    return numkit::narrowDoubleToSingleIf(out, wantSingle, mr);
 }
 
 Value pagenorm(const Value &a, const Value &p_val, keel::Allocator *mr)
@@ -269,7 +274,7 @@ Value pagenorm(const Value &a, const Value &p_val, keel::Allocator *mr)
         throw Error("norm: matrix p-norms only support 1, 2, inf, 'fro'",
                     0, 0, "pagenorm", "", "numkit:pagenorm:badP");
     }
-    return sys::narrowDoubleToSingleIf(out, wantSingle, mr);
+    return numkit::narrowDoubleToSingleIf(out, wantSingle, mr);
 }
 
 Value pagemldivide(const Value &a, const Value &b, keel::Allocator *mr)
@@ -311,7 +316,7 @@ Value pagemldivide(const Value &a, const Value &b, keel::Allocator *mr)
         throw Error("pagemldivide: A is singular or rank-deficient",
                     0, 0, "pagemldivide", "", "numkit:pagemldivide:singular");
     }
-    return sys::narrowDoubleToSingleIf(out, wantSingle, mr);
+    return numkit::narrowDoubleToSingleIf(out, wantSingle, mr);
 }
 
 Value pagemrdivide(const Value &a, const Value &b, keel::Allocator *mr)
@@ -352,7 +357,7 @@ Value pagemrdivide(const Value &a, const Value &b, keel::Allocator *mr)
         throw Error("pagemrdivide: B is singular or rank-deficient",
                     0, 0, "pagemrdivide", "", "numkit:pagemrdivide:singular");
     }
-    return sys::narrowDoubleToSingleIf(out, wantSingle, mr);
+    return numkit::narrowDoubleToSingleIf(out, wantSingle, mr);
 }
 
 Value pagelsqminnorm(const Value &a, const Value &b, const Value &tol, keel::Allocator *mr)
@@ -385,7 +390,7 @@ Value pagelsqminnorm(const Value &a, const Value &b, const Value &tol, keel::All
         have_tol, tol_user, wantSingle,
         keel::MutArrayRef<keel::f64>(out.doubleDataMut(), out.numel()),
         scratch.allocator());
-    return sys::narrowDoubleToSingleIf(out, wantSingle, mr);
+    return numkit::narrowDoubleToSingleIf(out, wantSingle, mr);
 }
 
 } // namespace numkit::linalg

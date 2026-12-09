@@ -23,6 +23,19 @@ if(NOT TARGET numkit_sys)
     endif()
 endif()
 
+if(NOT TARGET numkit_math)
+    if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/../math/CMakeLists.txt")
+        add_subdirectory("${CMAKE_CURRENT_SOURCE_DIR}/../math" _deps/numkit_math)
+    else()
+        FetchContent_Declare(
+            numkit_math
+            GIT_REPOSITORY https://github.com/numkit/math.git
+            GIT_TAG main
+        )
+        FetchContent_MakeAvailable(numkit_math)
+    endif()
+endif()
+
 add_library(numkit_linalg STATIC
     src/balance.cpp
     src/decomposition_class.cpp
@@ -66,7 +79,7 @@ target_include_directories(numkit_linalg
 
 target_link_libraries(numkit_linalg
     PUBLIC numkit_value keel::linalg keel::vmath keel::random
-    PRIVATE numkit_sys stem::poly
+    PRIVATE numkit_sys numkit_math stem::poly
 )
 
 if(NUMKIT_WITH_SIMD)

@@ -20,8 +20,8 @@ namespace {
 
 Value gsvd_values(const Value &A, const Value &B, keel::Allocator *mr)
 {
-    Value Ac = (A.type() == ValueType::LOGICAL) ? sys::toDoubleArray(A, mr) : A;
-    Value Bc = (B.type() == ValueType::LOGICAL) ? sys::toDoubleArray(B, mr) : B;
+    Value Ac = (A.type() == ValueType::LOGICAL) ? numkit::toDoubleArray(A, mr) : A;
+    Value Bc = (B.type() == ValueType::LOGICAL) ? numkit::toDoubleArray(B, mr) : B;
     argcheck::requireFloat(Ac, "gsvd", "A", 1);
     argcheck::requireFloat(Bc, "gsvd", "B", 2);
     if (Ac.dims().ndim() != 2 || Bc.dims().ndim() != 2)
@@ -36,8 +36,8 @@ Value gsvd_values(const Value &A, const Value &B, keel::Allocator *mr)
     if (m == 0 || n == 0 || p == 0)
         return Value::matrix(0, 1, wantSingle ? ValueType::SINGLE : ValueType::DOUBLE, mr);
 
-    Ac = sys::widenSingleToDouble(Ac, mr);
-    Bc = sys::widenSingleToDouble(Bc, mr);
+    Ac = numkit::widenSingleToDouble(Ac, mr);
+    Bc = numkit::widenSingleToDouble(Bc, mr);
 
     const keel::usize num_vals = keel::min(m, n);
     Value sigmas = Value::matrix(num_vals, 1, ValueType::DOUBLE, mr);
@@ -57,13 +57,13 @@ Value gsvd_values(const Value &A, const Value &B, keel::Allocator *mr)
             mr);
     }
 
-    return sys::narrowDoubleToSingleIf(sigmas, wantSingle, mr);
+    return numkit::narrowDoubleToSingleIf(sigmas, wantSingle, mr);
 }
 
 void gsvd_full_impl(const Value &A, const Value &B, keel::MutArrayRef<Value> outs, keel::Allocator *mr)
 {
-    Value Ac = (A.type() == ValueType::LOGICAL) ? sys::toDoubleArray(A, mr) : A;
-    Value Bc = (B.type() == ValueType::LOGICAL) ? sys::toDoubleArray(B, mr) : B;
+    Value Ac = (A.type() == ValueType::LOGICAL) ? numkit::toDoubleArray(A, mr) : A;
+    Value Bc = (B.type() == ValueType::LOGICAL) ? numkit::toDoubleArray(B, mr) : B;
     argcheck::requireFloat(Ac, "gsvd", "A", 1);
     argcheck::requireFloat(Bc, "gsvd", "B", 2);
     if (Ac.dims().ndim() != 2 || Bc.dims().ndim() != 2)
@@ -92,8 +92,8 @@ void gsvd_full_impl(const Value &A, const Value &B, keel::MutArrayRef<Value> out
         return;
     }
 
-    Ac = sys::widenSingleToDouble(Ac, mr);
-    Bc = sys::widenSingleToDouble(Bc, mr);
+    Ac = numkit::widenSingleToDouble(Ac, mr);
+    Bc = numkit::widenSingleToDouble(Bc, mr);
 
     auto C = Value::matrix(m, n, ValueType::DOUBLE, mr);
     auto S_out = Value::matrix(p, n, ValueType::DOUBLE, mr);
@@ -112,11 +112,11 @@ void gsvd_full_impl(const Value &A, const Value &B, keel::MutArrayRef<Value> out
             keel::MutMatRef<keel::f64>({C.doubleDataMut(), m * n}, m, n),
             keel::MutMatRef<keel::f64>({S_out.doubleDataMut(), p * n}, p, n),
             mr);
-        emit(sys::narrowDoubleToSingleIf(sys::narrowComplexIfReal(U, mr), wantSingle, mr),
-             sys::narrowDoubleToSingleIf(sys::narrowComplexIfReal(V, mr), wantSingle, mr),
-             sys::narrowDoubleToSingleIf(sys::narrowComplexIfReal(X, mr), wantSingle, mr),
-             sys::narrowDoubleToSingleIf(C, wantSingle, mr),
-             sys::narrowDoubleToSingleIf(S_out, wantSingle, mr));
+        emit(numkit::narrowDoubleToSingleIf(numkit::narrowComplexIfReal(U, mr), wantSingle, mr),
+             numkit::narrowDoubleToSingleIf(numkit::narrowComplexIfReal(V, mr), wantSingle, mr),
+             numkit::narrowDoubleToSingleIf(numkit::narrowComplexIfReal(X, mr), wantSingle, mr),
+             numkit::narrowDoubleToSingleIf(C, wantSingle, mr),
+             numkit::narrowDoubleToSingleIf(S_out, wantSingle, mr));
         return;
     }
 
@@ -132,11 +132,11 @@ void gsvd_full_impl(const Value &A, const Value &B, keel::MutArrayRef<Value> out
         keel::MutMatRef<keel::f64>({C.doubleDataMut(), m * n}, m, n),
         keel::MutMatRef<keel::f64>({S_out.doubleDataMut(), p * n}, p, n),
         mr);
-    emit(sys::narrowDoubleToSingleIf(U, wantSingle, mr),
-         sys::narrowDoubleToSingleIf(V, wantSingle, mr),
-         sys::narrowDoubleToSingleIf(X, wantSingle, mr),
-         sys::narrowDoubleToSingleIf(C, wantSingle, mr),
-         sys::narrowDoubleToSingleIf(S_out, wantSingle, mr));
+    emit(numkit::narrowDoubleToSingleIf(U, wantSingle, mr),
+         numkit::narrowDoubleToSingleIf(V, wantSingle, mr),
+         numkit::narrowDoubleToSingleIf(X, wantSingle, mr),
+         numkit::narrowDoubleToSingleIf(C, wantSingle, mr),
+         numkit::narrowDoubleToSingleIf(S_out, wantSingle, mr));
 }
 
 } // anonymous namespace

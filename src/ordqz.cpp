@@ -69,10 +69,10 @@ void ordqz_select(const Value &aa, const Value &bb, const Value &q, const Value 
         keel::MutMatRef<keel::c64>({Zout.complexDataMut(), n * n}, n, n),
         mr);
 
-    if (!outs.empty()) outs[0] = sys::narrowDoubleToSingleIf(sys::narrowComplexIfReal(AAout, mr), wantSingle, mr);
-    if (outs.size() >= 2u) outs[1] = sys::narrowDoubleToSingleIf(sys::narrowComplexIfReal(BBout, mr), wantSingle, mr);
-    if (outs.size() >= 3u) outs[2] = sys::narrowDoubleToSingleIf(sys::narrowComplexIfReal(Qout, mr), wantSingle, mr);
-    if (outs.size() >= 4u) outs[3] = sys::narrowDoubleToSingleIf(sys::narrowComplexIfReal(Zout, mr), wantSingle, mr);
+    if (!outs.empty()) outs[0] = numkit::narrowDoubleToSingleIf(numkit::narrowComplexIfReal(AAout, mr), wantSingle, mr);
+    if (outs.size() >= 2u) outs[1] = numkit::narrowDoubleToSingleIf(numkit::narrowComplexIfReal(BBout, mr), wantSingle, mr);
+    if (outs.size() >= 3u) outs[2] = numkit::narrowDoubleToSingleIf(numkit::narrowComplexIfReal(Qout, mr), wantSingle, mr);
+    if (outs.size() >= 4u) outs[3] = numkit::narrowDoubleToSingleIf(numkit::narrowComplexIfReal(Zout, mr), wantSingle, mr);
 }
 
 void ordqz_domain(const Value &aa, const Value &bb, const Value &q, const Value &z,

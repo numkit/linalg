@@ -13,14 +13,14 @@
 #include <keel/ref.h>
 #include <keel/vmath.h>
 #include <numkit/linalg.hpp>
-#include <numkit/sys/coercions.hpp>
-#include <numkit/sys/ops.hpp>
+#include <numkit/math.hpp>
 #include <numkit/sys/plugin.hpp>
-#include <numkit/sys/tensor_dispatch.hpp>
 
 #include "linalg_internal.hpp"
 #include <numkit/value/argcheck.hpp>
+#include <numkit/value/coercions.hpp>
 #include <numkit/value/error.hpp>
+#include <numkit/value/tensor_dispatch.hpp>
 #include <numkit/value/value.hpp>
 
 namespace numkit::linalg {
@@ -169,8 +169,8 @@ inline keel::linalg::MatrixTranspose toBlasTransCx(keel::u8 tr) noexcept
 
 inline Value applyExplicitTransposeIfNeeded(const Value &v, keel::u8 tr, keel::Allocator *p)
 {
-    if (tr == 1u) return sys::transposeNC(v, p);
-    if (tr == 2u) return sys::ctranspose(v, p);
+    if (tr == 1u) return numkit::math::transposeNC(v, p);
+    if (tr == 2u) return numkit::math::ctranspose(v, p);
     return v;
 }
 
@@ -209,11 +209,11 @@ Value mtimesTransposed(const Value &a, keel::u8 transA, const Value &b, keel::u8
     keel::Allocator *p = mr;
 
     if (a.type() == ValueType::LOGICAL || b.type() == ValueType::LOGICAL)
-        return mtimesTransposed(a.isLogical() ? sys::toDoubleArray(a, p) : a, transA,
-                                b.isLogical() ? sys::toDoubleArray(b, p) : b, transB, p);
+        return mtimesTransposed(a.isLogical() ? numkit::toDoubleArray(a, p) : a, transA,
+                                b.isLogical() ? numkit::toDoubleArray(b, p) : b, transB, p);
     if (a.type() == ValueType::CHAR || b.type() == ValueType::CHAR)
-        return mtimesTransposed(a.isChar() ? sys::toDoubleArray(a, p) : a, transA,
-                                b.isChar() ? sys::toDoubleArray(b, p) : b, transB, p);
+        return mtimesTransposed(a.isChar() ? numkit::toDoubleArray(a, p) : a, transA,
+                                b.isChar() ? numkit::toDoubleArray(b, p) : b, transB, p);
 
     if ((a.dims().is3D() || b.dims().is3D() || a.dims().ndim() > 2 || b.dims().ndim() > 2)
         && !a.isScalar() && !b.isScalar()) {
@@ -233,12 +233,12 @@ Value mtimesTransposed(const Value &a, keel::u8 transA, const Value &b, keel::u8
             return mtimesTransposed(ta, 0u, tb, 0u, p);
         }
         if (a.isEmpty() || b.isEmpty())
-            return sys::emptyArithResult(a, b, p);
+            return numkit::emptyArithResult(a, b, p);
         if (a.isComplex() || b.isComplex()
             || (a.type() == ValueType::DOUBLE && b.type() == ValueType::DOUBLE)
             || isIntegerType(a.type()) || isIntegerType(b.type()))
-            return sys::times(a, b, p);
-        return sys::elementwiseDouble(a, b, [](keel::f64 x, keel::f64 y) { return x * y; }, p);
+            return numkit::math::times(a, b, p);
+        return numkit::elementwiseDouble(a, b, [](keel::f64 x, keel::f64 y) { return x * y; }, p);
     }
 
     const keel::usize aR = a.dims().rows(), aC = a.dims().cols();
@@ -404,7 +404,7 @@ Value mtimesAccumulate(Value &acc, bool isAdd,
         }
     }
     Value prod = mtimesTransposed(a, transA, b, transB, p);
-    return isAdd ? sys::plus(acc, prod, p) : sys::minus(acc, prod, p);
+    return isAdd ? numkit::math::plus(acc, prod, p) : numkit::math::minus(acc, prod, p);
 }
 
 Value mtimes(const Value &a, const Value &b, keel::Allocator *mr)
@@ -416,51 +416,51 @@ Value mrdivide(const Value &a, const Value &b, keel::Allocator *mr)
 {
     keel::Allocator *p = mr;
     if (a.isEmpty() || b.isEmpty())
-        return sys::emptyArithResult(a, b, p);
+        return numkit::emptyArithResult(a, b, p);
     argcheck::require(a, "mrdivide", "A", 1, argcheck::kNumericLogicalChar);
     argcheck::require(b, "mrdivide", "B", 2, argcheck::kNumericLogicalChar);
     if (a.type() == ValueType::LOGICAL || b.type() == ValueType::LOGICAL)
-        return mrdivide(a.isLogical() ? sys::toDoubleArray(a, p) : a,
-                        b.isLogical() ? sys::toDoubleArray(b, p) : b, p);
+        return mrdivide(a.isLogical() ? numkit::toDoubleArray(a, p) : a,
+                        b.isLogical() ? numkit::toDoubleArray(b, p) : b, p);
     if (a.type() == ValueType::CHAR || b.type() == ValueType::CHAR)
-        return mrdivide(a.isChar() ? sys::toDoubleArray(a, p) : a,
-                        b.isChar() ? sys::toDoubleArray(b, p) : b, p);
+        return mrdivide(a.isChar() ? numkit::toDoubleArray(a, p) : a,
+                        b.isChar() ? numkit::toDoubleArray(b, p) : b, p);
     if (a.isScalar() || b.isScalar()) {
-        auto r = sys::dispatchIntegerBinaryOp(a, b, [](auto x, auto y) { return keel::sat_div_round(x, y); }, p);
+        auto r = numkit::dispatchIntegerBinaryOp(a, b, [](auto x, auto y) { return keel::sat_div_round(x, y); }, p);
         if (!r.isUnset()) return r;
     }
     if (b.isScalar()) {
         if (a.isComplex() || b.isComplex()
             || (a.type() == ValueType::DOUBLE && b.type() == ValueType::DOUBLE))
-            return sys::rdivide(a, b, p);
-        return sys::elementwiseDouble(a, b, [](keel::f64 x, keel::f64 y) { return x / y; }, p);
+            return numkit::math::rdivide(a, b, p);
+        return numkit::elementwiseDouble(a, b, [](keel::f64 x, keel::f64 y) { return x / y; }, p);
     }
     if (a.isScalar() && !b.isScalar()) {
         if (b.dims().ndim() > 2)
-            return sys::rdivide(a, b, p);
+            return numkit::math::rdivide(a, b, p);
         if (b.dims().cols() != 1)
             throw Error("mrdivide: matrix dimensions must agree",
                         0, 0, "mrdivide", "", "numkit:mrdivide:dim");
     }
-    Value bt = sys::ctranspose(b, p);
-    Value at = sys::ctranspose(a, p);
+    Value bt = numkit::math::ctranspose(b, p);
+    Value at = numkit::math::ctranspose(a, p);
     Value y  = matrixSolve(bt, at, "mrdivide", p);
-    return sys::ctranspose(y, p);
+    return numkit::math::ctranspose(y, p);
 }
 
 Value mldivide(const Value &a, const Value &b, keel::Allocator *mr)
 {
     keel::Allocator *p = mr;
     if (a.isEmpty() || b.isEmpty())
-        return sys::emptyArithResult(a, b, p);
+        return numkit::emptyArithResult(a, b, p);
     argcheck::require(a, "mldivide", "A", 1, argcheck::kNumericLogicalChar);
     argcheck::require(b, "mldivide", "B", 2, argcheck::kNumericLogicalChar);
     if (a.type() == ValueType::LOGICAL || b.type() == ValueType::LOGICAL)
-        return mldivide(a.isLogical() ? sys::toDoubleArray(a, p) : a,
-                        b.isLogical() ? sys::toDoubleArray(b, p) : b, p);
+        return mldivide(a.isLogical() ? numkit::toDoubleArray(a, p) : a,
+                        b.isLogical() ? numkit::toDoubleArray(b, p) : b, p);
     if (a.type() == ValueType::CHAR || b.type() == ValueType::CHAR)
-        return mldivide(a.isChar() ? sys::toDoubleArray(a, p) : a,
-                        b.isChar() ? sys::toDoubleArray(b, p) : b, p);
+        return mldivide(a.isChar() ? numkit::toDoubleArray(a, p) : a,
+                        b.isChar() ? numkit::toDoubleArray(b, p) : b, p);
     if (a.isScalar() && b.isScalar()) {
         if (a.isComplex() || b.isComplex()) {
             const bool outSingle = (a.type() == ValueType::COMPLEX_SINGLE || a.type() == ValueType::SINGLE ||
@@ -479,8 +479,8 @@ Value mldivide(const Value &a, const Value &b, keel::Allocator *mr)
     }
     if (a.isScalar() && !b.isScalar()) {
         if (a.isComplex() || b.isComplex())
-            return sys::rdivide(b, a, p);
-        return sys::elementwiseDouble(b, a, [](keel::f64 x, keel::f64 y) { return x / y; }, p);
+            return numkit::math::rdivide(b, a, p);
+        return numkit::elementwiseDouble(b, a, [](keel::f64 x, keel::f64 y) { return x / y; }, p);
     }
     return matrixSolve(a, b, "mldivide", p);
 }
@@ -489,13 +489,13 @@ Value mpower(const Value &a, const Value &b, keel::Allocator *mr)
 {
     keel::Allocator *p = mr;
     if (a.isEmpty() || b.isEmpty())
-        return sys::emptyArithResult(a, b, p);
+        return numkit::emptyArithResult(a, b, p);
     if (a.type() == ValueType::LOGICAL || b.type() == ValueType::LOGICAL)
-        return mpower(a.isLogical() ? sys::toDoubleArray(a, p) : a,
-                      b.isLogical() ? sys::toDoubleArray(b, p) : b, p);
+        return mpower(a.isLogical() ? numkit::toDoubleArray(a, p) : a,
+                      b.isLogical() ? numkit::toDoubleArray(b, p) : b, p);
     if (a.type() == ValueType::CHAR || b.type() == ValueType::CHAR)
-        return mpower(a.isChar() ? sys::toDoubleArray(a, p) : a,
-                      b.isChar() ? sys::toDoubleArray(b, p) : b, p);
+        return mpower(a.isChar() ? numkit::toDoubleArray(a, p) : a,
+                      b.isChar() ? numkit::toDoubleArray(b, p) : b, p);
     if (a.isScalar() && b.isScalar()) {
         if (a.isComplex() || b.isComplex()) {
             const bool outSingle = (a.type() == ValueType::COMPLEX_SINGLE || a.type() == ValueType::SINGLE ||

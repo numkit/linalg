@@ -9,8 +9,7 @@
 #include <keel/memory.h>
 #include <keel/vmath.h>
 #include <numkit/linalg.hpp>
-#include <numkit/sys/coercions.hpp>
-#include <numkit/sys/parallel_for.hpp>
+#include <numkit/value/coercions.hpp>
 
 #include "linalg_internal.hpp"
 #include <numkit/value/argcheck.hpp>
@@ -51,7 +50,7 @@ static ValueType crossIntegerClass(const Value &a, const Value &b)
 
 static Value crossToDouble(const Value &v, keel::Allocator *mr)
 {
-    return sys::toDoubleArray(v, mr);
+    return numkit::toDoubleArray(v, mr);
 }
 
 static Value crossIntegerSaturating(const Value &a, const Value &b, keel::i32 crossDim,
@@ -249,12 +248,12 @@ Value kron(const Value &a, const Value &b, keel::Allocator *mr)
         auto outc = Value::matrix(rOut, cOut, ValueType::COMPLEX, mr);
         const bool wantSingle = detail::isSingleFloat(a) || detail::isSingleFloat(b);
         if (rOut == 0 || cOut == 0)
-            return sys::narrowDoubleToSingleIf(numkit::narrowComplex(keel::move(outc), mr), wantSingle, mr);
+            return numkit::narrowDoubleToSingleIf(numkit::narrowComplex(keel::move(outc), mr), wantSingle, mr);
         keel::ArenaTemp scratch = keel::get_scratch(mr);
         (void)keel::linalg::kron_2d(
             a.viewMatComplex(scratch), b.viewMatComplex(scratch),
             {{outc.complexDataMut(), rOut * cOut}, rOut, cOut});
-        return sys::narrowDoubleToSingleIf(numkit::narrowComplex(keel::move(outc), mr), wantSingle, mr);
+        return numkit::narrowDoubleToSingleIf(numkit::narrowComplex(keel::move(outc), mr), wantSingle, mr);
     }
 
     const ValueType intClass = kronIntegerClass(a, b);
@@ -273,7 +272,7 @@ Value kron(const Value &a, const Value &b, keel::Allocator *mr)
     if (intClass != ValueType::DOUBLE)
         return numkit::narrowComplex(narrowKronToInteger(out, intClass, mr), mr);
     if (a.type() == ValueType::SINGLE || b.type() == ValueType::SINGLE)
-        return numkit::narrowComplex(sys::narrowDoubleToSingle(out, mr), mr);
+        return numkit::narrowComplex(numkit::narrowDoubleToSingle(out, mr), mr);
     return numkit::narrowComplex(keel::move(out), mr);
 }
 

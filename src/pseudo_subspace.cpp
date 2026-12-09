@@ -24,7 +24,7 @@ Value pinv_impl(const Value &a, keel::f64 tol, keel::Allocator *mr)
     argcheck::requireFloat(a, "pinv", "A", 1);
     argcheck::require2DMatrix(a, "pinv", "A", 1, "notMatrix", "pagepinv");
     const bool wantSingle = detail::isSingleFloat(a);
-    const Value Aw = sys::widenSingleToDouble(a, mr);
+    const Value Aw = numkit::widenSingleToDouble(a, mr);
     auto [U, S, V] = detail::svd_decompose(Aw, mr);
     const keel::usize m = keel::as<keel::usize>(Aw.dims().dim(0));
     const keel::usize n = keel::as<keel::usize>(Aw.dims().dim(1));
@@ -41,7 +41,7 @@ Value pinv_impl(const Value &a, keel::f64 tol, keel::Allocator *mr)
         (void)keel::linalg::pinv_from_svd(
             U.viewMatComplex(scratch), sigma.as_ref(), V.viewMatComplex(scratch),
             cutoff, {{out.complexDataMut(), n * m}, n, m}, scratch.allocator());
-        return sys::narrowDoubleToSingleIf(sys::narrowComplexIfReal(out, mr), wantSingle, mr);
+        return numkit::narrowDoubleToSingleIf(numkit::narrowComplexIfReal(out, mr), wantSingle, mr);
     }
 
     auto out = Value::matrix(n, m, ValueType::DOUBLE, mr);
@@ -49,7 +49,7 @@ Value pinv_impl(const Value &a, keel::f64 tol, keel::Allocator *mr)
         {{U.doubleData(), m * m}, m, m}, sigma.as_ref(),
         {{V.doubleData(), n * n}, n, n}, cutoff,
         {{out.doubleDataMut(), n * m}, n, m}, scratch.allocator());
-    return sys::narrowDoubleToSingleIf(out, wantSingle, mr);
+    return numkit::narrowDoubleToSingleIf(out, wantSingle, mr);
 }
 
 } // namespace detail
@@ -66,7 +66,7 @@ Value orth(const Value &a, const Value &tol, keel::Allocator *mr)
     argcheck::require2DMatrix(a, "orth", "A", 1, "notMatrix", "pagesvd");
     const keel::f64 tolVal = tol.isUnset() ? -1.0 : tol.toScalar();
     const bool wantSingle = detail::isSingleFloat(a);
-    const Value Aw = sys::widenSingleToDouble(a, mr);
+    const Value Aw = numkit::widenSingleToDouble(a, mr);
     auto [U, S, V] = detail::svd_decompose(Aw, mr);
     (void)V;
     const keel::usize m = keel::as<keel::usize>(Aw.dims().dim(0));
@@ -78,7 +78,7 @@ Value orth(const Value &a, const Value &tol, keel::Allocator *mr)
 
     keel::ArenaTemp scratch = keel::get_scratch(mr);
     const keel::usize r = keel::linalg::count_sv_above(S.viewMatDouble(scratch), cutoff);
-    return sys::narrowDoubleToSingleIf(U.sliceCols(0u, r, mr), wantSingle, mr);
+    return numkit::narrowDoubleToSingleIf(U.sliceCols(0u, r, mr), wantSingle, mr);
 }
 
 Value null(const Value &a, const Value &tol, keel::Allocator *mr)
@@ -87,7 +87,7 @@ Value null(const Value &a, const Value &tol, keel::Allocator *mr)
     argcheck::require2DMatrix(a, "null", "A", 1, "notMatrix");
     const keel::f64 tolVal = tol.isUnset() ? -1.0 : tol.toScalar();
     const bool wantSingle = detail::isSingleFloat(a);
-    const Value Aw = sys::widenSingleToDouble(a, mr);
+    const Value Aw = numkit::widenSingleToDouble(a, mr);
     auto [U, S, V] = detail::svd_decompose(Aw, mr);
     (void)U;
     const keel::usize m = keel::as<keel::usize>(Aw.dims().dim(0));
@@ -99,7 +99,7 @@ Value null(const Value &a, const Value &tol, keel::Allocator *mr)
 
     keel::ArenaTemp scratch = keel::get_scratch(mr);
     const keel::usize r = keel::linalg::count_sv_above(S.viewMatDouble(scratch), cutoff);
-    return sys::narrowDoubleToSingleIf(V.sliceCols(r, n - r, mr), wantSingle, mr);
+    return numkit::narrowDoubleToSingleIf(V.sliceCols(r, n - r, mr), wantSingle, mr);
 }
 
 Value subspace(const Value &a, const Value &b, keel::Allocator *mr)
@@ -116,11 +116,11 @@ Value subspace(const Value &a, const Value &b, keel::Allocator *mr)
                     0, 0, "subspace", "", "numkit:subspace:dimMismatch");
 
     const bool wantSingle = detail::isSingleFloat(a) || detail::isSingleFloat(b);
-    auto Qa = sys::widenSingleToDouble(orth(a, Value(), mr), mr);
-    auto Qb = sys::widenSingleToDouble(orth(b, Value(), mr), mr);
+    auto Qa = numkit::widenSingleToDouble(orth(a, Value(), mr), mr);
+    auto Qb = numkit::widenSingleToDouble(orth(b, Value(), mr), mr);
     const keel::usize na = keel::as<keel::usize>(Qa.dims().dim(1));
     const keel::usize nb = keel::as<keel::usize>(Qb.dims().dim(1));
-    if (na == 0 || nb == 0) return sys::narrowDoubleToSingleIf(Value::scalar(0.0, mr), wantSingle, mr);
+    if (na == 0 || nb == 0) return numkit::narrowDoubleToSingleIf(Value::scalar(0.0, mr), wantSingle, mr);
 
     auto Mout = Value::matrix(na, nb, ValueType::DOUBLE, mr);
     if (mA > 0) {
@@ -135,9 +135,9 @@ Value subspace(const Value &a, const Value &b, keel::Allocator *mr)
 
     auto s = detail::svd_values(Mout, mr);
     const keel::usize k = s.numel();
-    if (k == 0) return sys::narrowDoubleToSingleIf(Value::scalar(0.0, mr), wantSingle, mr);
+    if (k == 0) return numkit::narrowDoubleToSingleIf(Value::scalar(0.0, mr), wantSingle, mr);
     const keel::f64 smin = keel::linalg::clamped_min_sv(keel::ArrayRef<keel::f64>(s.doubleData(), k));
-    return sys::narrowDoubleToSingleIf(Value::scalar(keel::acos(smin), mr), wantSingle, mr);
+    return numkit::narrowDoubleToSingleIf(Value::scalar(keel::acos(smin), mr), wantSingle, mr);
 }
 
 } // namespace numkit::linalg
