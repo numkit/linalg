@@ -137,6 +137,40 @@ constexpr BuiltinEntry kLinalgBuiltins[] = {
     entry<"compan",     &compan>(),
 };
 
+constexpr HelpItem kLinalgHelp[] = {
+    {"norm", "norm(A, [P])", "Matrix or vector norm"},
+    {"normest", "normest(A)", "2-norm estimate"},
+    {"rank", "rank(A, [TOL])", "Matrix rank"},
+    {"det", "det(A)", "Determinant"},
+    {"trace", "trace(A)", "Sum of diagonal elements"},
+    {"null", "null(A)", "Orthonormal basis for null space"},
+    {"orth", "orth(A)", "Orthonormal basis for range"},
+    {"rref", "rref(A)", "Reduced row echelon form"},
+    {"subspace", "subspace(A, B)", "Angle between two subspaces"},
+    {"inv", "inv(X)", "Matrix inverse"},
+    {"pinv", "pinv(X, [TOL])", "Moore-Penrose pseudoinverse"},
+    {"linsolve", "linsolve(A, B, [OPTS])", "Solve linear system A*X = B"},
+    {"cond", "cond(A, [P])", "Condition number"},
+    {"rcond", "rcond(A)", "Reciprocal condition estimate"},
+    {"lu", "[L, U, P] = lu(A)", "LU factorization"},
+    {"decomposition", "D = decomposition(A, [TYPE])", "Reusable matrix decomposition"},
+    {"qr", "[Q, R, P] = qr(A)", "QR factorization"},
+    {"chol", "R = chol(A)", "Cholesky factorization"},
+    {"ldl", "[L, D, P] = ldl(A)", "Block LDL' factorization"},
+    {"svd", "[U, S, V] = svd(A)", "Singular value decomposition"},
+    {"gsvd", "[U, V, X, C, S] = gsvd(A, B)", "Generalized SVD"},
+    {"eig", "[V, D] = eig(A)", "Eigenvalues and eigenvectors"},
+    {"schur", "[U, T] = schur(A)", "Schur decomposition"},
+    {"hess", "[P, H] = hess(A)", "Hessenberg form"},
+    {"qz", "[AA, BB, Q, Z] = qz(A, B)", "QZ generalized Schur decomposition"},
+    {"expm", "expm(A)", "Matrix exponential"},
+    {"logm", "logm(A)", "Matrix logarithm"},
+    {"sqrtm", "sqrtm(A)", "Matrix square root"},
+    {"funm", "funm(A, @fun)", "Evaluate general matrix function"},
+    {"kron", "kron(A, B)", "Kronecker tensor product"},
+    {"sylvester", "sylvester(A, B, C)", "Solve A*X + X*B = C"},
+};
+
 } // namespace
 
 void install(PluginContext &ctx)
@@ -146,6 +180,8 @@ void install(PluginContext &ctx)
     ctx.registerFunctions("linalg", entries);
     detail::registerOperatorHooks(ctx);
     detail::registerDecomposition(ctx);
+    ctx.registerHelpTopic("matfun", "Matrix functions - numerical linear algebra.",
+                          false, keel::ArrayRef<HelpItem>(kLinalgHelp));
 }
 
 } // namespace numkit::linalg
