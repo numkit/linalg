@@ -22,16 +22,6 @@ namespace numkit::linalg {
 
 namespace {
 
-keel::f64 value_one_norm(const Value &A, keel::Allocator *mr)
-{
-    if (A.isEmpty()) return 0.0;
-    if (A.isSparse()) return numkit::sparseNorm(A, Value::scalar(1.0, mr));
-    keel::ArenaTemp scratch = keel::get_scratch(mr);
-    return A.isComplex()
-        ? keel::linalg::matrix_norm_1(A.viewMatComplex(scratch))
-        : keel::linalg::matrix_norm_1(A.viewMatDouble(scratch));
-}
-
 Value cond_2norm(const Value &A, keel::Allocator *mr)
 {
     argcheck::requireFloat(A, "cond", "A", 1);
@@ -311,23 +301,11 @@ Value rcond(const Value &a, keel::Allocator *mr)
         throw Error("rcond: matrix must be square",
                     0, 0, "rcond", "", "numkit:rcond:NotSquare");
     const bool wantSingle = detail::isSingleFloat(a);
-    if (M == 0)
-        return numkit::narrowDoubleToSingleIf(Value::scalar(keel::Limits<keel::f64>::infinity(), mr), wantSingle, mr);
-
-    const keel::f64 anorm = value_one_norm(a, mr);
-    if (anorm == 0.0)
-        return numkit::narrowDoubleToSingleIf(Value::scalar(0.0, mr), wantSingle, mr);
-
-    Value Ainv;
-    try {
-        Ainv = inv(a, mr);
-    } catch (...) {
-        return numkit::narrowDoubleToSingleIf(Value::scalar(0.0, mr), wantSingle, mr);
-    }
-    const keel::f64 inv_norm = value_one_norm(Ainv, mr);
-    if (!keel::is_finite(inv_norm) || inv_norm == 0.0)
-        return numkit::narrowDoubleToSingleIf(Value::scalar(0.0, mr), wantSingle, mr);
-    return numkit::narrowDoubleToSingleIf(Value::scalar(1.0 / (anorm * inv_norm), mr), wantSingle, mr);
+    keel::ArenaTemp scratch = keel::get_scratch(mr);
+    const keel::Result<keel::f64> rc = a.isComplex()
+        ? keel::linalg::rcond_1(a.viewMatComplex(scratch), scratch.allocator())
+        : keel::linalg::rcond_1(a.viewMatDouble(scratch), scratch.allocator());
+    return numkit::narrowDoubleToSingleIf(Value::scalar(rc.value_or(0.0), mr), wantSingle, mr);
 }
 
 void condest(const Value &a, const Value &t, keel::MutArrayRef<Value> outs, keel::Allocator *mr)
@@ -343,63 +321,37 @@ void condest(const Value &a, const Value &t, keel::MutArrayRef<Value> outs, keel
     if (M != N)
         throw Error("condest: matrix must be square",
                     0, 0, "condest", "", "numkit:condest:NotSquare");
-    const bool wantSingle = a.type() == ValueType::SINGLE;
-    auto emitInfWithE1 = [&]() {
-        if (!outs.empty())
-            outs[0] = numkit::narrowDoubleToSingleIf(Value::scalar(keel::Limits<keel::f64>::infinity(), mr), wantSingle, mr);
-        if (outs.size() >= 2u) {
-            Value v = Value::matrix(M, 1u, ValueType::DOUBLE, mr);
-            if (M > 0u) v.doubleDataMut()[0] = 1.0;
-            outs[1] = numkit::narrowDoubleToSingleIf(v, wantSingle, mr);
-        }
-    };
+    const bool wantSingle = detail::isSingleFloat(a);
     if (M == 0u) {
         if (!outs.empty()) outs[0] = numkit::narrowDoubleToSingleIf(Value::scalar(0.0, mr), wantSingle, mr);
         if (outs.size() >= 2u) outs[1] = Value::matrix(0u, 1u, wantSingle ? ValueType::SINGLE : ValueType::DOUBLE, mr);
         return;
     }
 
-    const keel::f64 anorm = value_one_norm(a, mr);
-    if (anorm == 0.0) {
-        emitInfWithE1();
+    keel::ArenaTemp scratch = keel::get_scratch(mr);
+    const bool needV = outs.size() >= 2u;
+    if (a.isComplex()) {
+        Value v = needV ? Value::complexMatrix(M, 1u, mr) : Value();
+        const keel::Result<keel::f64> est = keel::linalg::condest_1(
+            a.viewMatComplex(scratch),
+            needV ? keel::MutArrayRef<keel::c64>(v.complexDataMut(), M) : keel::MutArrayRef<keel::c64>{},
+            scratch.allocator());
+        if (!outs.empty())
+            outs[0] = numkit::narrowDoubleToSingleIf(Value::scalar(est.value_or(0.0), mr), wantSingle, mr);
+        if (needV)
+            outs[1] = numkit::narrowDoubleToSingleIf(numkit::narrowComplexIfReal(v, mr), wantSingle, mr);
         return;
     }
 
-    Value Ainv;
-    try {
-        Ainv = inv(a, mr);
-    } catch (...) {
-        emitInfWithE1();
-        return;
-    }
-    const keel::f64 inv_norm = value_one_norm(Ainv, mr);
-    if (!keel::is_finite(inv_norm)) {
-        emitInfWithE1();
-        return;
-    }
+    Value v = needV ? Value::matrix(M, 1u, ValueType::DOUBLE, mr) : Value();
+    const keel::Result<keel::f64> est = keel::linalg::condest_1(
+        a.viewMatDouble(scratch),
+        needV ? keel::MutArrayRef<keel::f64>(v.doubleDataMut(), M) : keel::MutArrayRef<keel::f64>{},
+        scratch.allocator());
     if (!outs.empty())
-        outs[0] = numkit::narrowDoubleToSingleIf(Value::scalar(anorm * inv_norm, mr), wantSingle, mr);
-    if (outs.size() >= 2u) {
-        keel::ArenaTemp scratch = keel::get_scratch(mr);
-        Value AinvFull = Ainv.isSparse() ? SparseValueAccess::toFull(Ainv, scratch.allocator()) : Ainv;
-        keel::Array<keel::f64> colNorms(M, scratch.allocator());
-        if (AinvFull.isComplex())
-            keel::linalg::vecnorm_2d(AinvFull.viewMatComplex(scratch), 1.0, 0u, colNorms.as_mut_ref());
-        else
-            keel::linalg::vecnorm_2d(AinvFull.viewMatDouble(scratch), 1.0, 0u, colNorms.as_mut_ref());
-        const keel::f64 *best = keel::max_element(colNorms.begin(), colNorms.end());
-        const keel::usize jMax = keel::as<keel::usize>(best - colNorms.begin());
-        const keel::f64 colSum = colNorms[jMax];
-        Value vCol = AinvFull.sliceCols(jMax, 1u, mr);
-        if (colSum > 0.0) {
-            if (vCol.isComplex()) {
-                keel::for_each(vCol.complexDataMut(), M, [colSum](keel::c64 &z) { z /= colSum; });
-            } else {
-                keel::for_each(vCol.doubleDataMut(), M, [colSum](keel::f64 &x) { x /= colSum; });
-            }
-        }
-        outs[1] = numkit::narrowDoubleToSingleIf(vCol, wantSingle, mr);
-    }
+        outs[0] = numkit::narrowDoubleToSingleIf(Value::scalar(est.value_or(0.0), mr), wantSingle, mr);
+    if (needV)
+        outs[1] = numkit::narrowDoubleToSingleIf(v, wantSingle, mr);
 }
 
 void condeig(const Value &a, keel::MutArrayRef<Value> outs, keel::Allocator *mr)

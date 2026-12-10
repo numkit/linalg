@@ -189,17 +189,6 @@ inline bool isAliasedWithAcc(const Value &acc, const Value &a, const Value &b) n
     return accPtr == a.data<T>() || accPtr == b.data<T>();
 }
 
-inline Value makeIdentityMat(keel::usize r, bool isSingle, keel::Allocator *mr)
-{
-    keel::ArenaTemp scratch = keel::get_scratch(mr);
-    if (isSingle) {
-        keel::Array<keel::f32> ones(r, 1.0f, scratch.allocator());
-        return Value::fromDiag(ones.as_ref(), r, r, ValueType::SINGLE, mr);
-    }
-    keel::Array<keel::f64> ones(r, 1.0, scratch.allocator());
-    return Value::fromDiag(ones.as_ref(), r, r, ValueType::DOUBLE, mr);
-}
-
 Value matpowPosInt(const Value &base, keel::u64 expAbs, keel::Allocator *mr)
 {
     if (expAbs == 1u)
@@ -556,14 +545,46 @@ Value mpower(const Value &a, const Value &b, keel::Allocator *mr)
                               && keel::abs(bs) <= 1e9;
         if (bRealInt) {
             const keel::i64 n = keel::as<keel::i64>(bs);
-            const bool eyeSingle = (a.type() == ValueType::SINGLE && !a.isComplex());
-            if (n == 0)
-                return a.isSparse() ? numkit::sparseEye(r, r, p) : makeIdentityMat(r, eyeSingle, p);
-            const keel::u64 expAbs = keel::as<keel::u64>(n > 0 ? n : -n);
-            Value acc = matpowPosInt(a, expAbs, p);
-            if (n < 0)
-                return mldivide(acc, makeIdentityMat(r, eyeSingle, p), p);
-            return acc;
+            if (a.isSparse()) {
+                if (n == 0)
+                    return numkit::sparseEye(r, r, p);
+                const keel::u64 expAbs = keel::as<keel::u64>(n > 0 ? n : -n);
+                Value acc = matpowPosInt(a, expAbs, p);
+                return (n < 0) ? mldivide(acc, numkit::sparseEye(r, r, p), p) : acc;
+            }
+            if (numkit::isIntegerType(a.type()))
+                throw Error("Unsupported types for ^", 0, 0, "power", "", "numkit:power:unsupportedTypes");
+            const bool wantSingle = detail::isSingleFloat(a) || detail::isSingleFloat(b);
+            keel::ArenaTemp scratch = keel::get_scratch(p);
+            if (a.isComplex()) {
+                Value out = Value::complexMatrixUninit(r, r, p);
+                const keel::Error err = keel::linalg::matpow_int(
+                    a.viewMatComplex(scratch), n,
+                    keel::MutMatRef<keel::c64>({out.complexDataMut(), r * r}, r, r),
+                    scratch.allocator());
+                if (!err.is_ok()) {
+                    if (err.code == keel::ErrorCode::Singular) {
+                        keel::fill_n(out.complexDataMut(), r * r,
+                                     keel::c64(keel::Limits<keel::f64>::infinity(), 0.0));
+                        return numkit::narrowDoubleToSingleIf(numkit::narrowComplexIfReal(out, p), wantSingle, p);
+                    }
+                    throw Error("mpower: matrix power computation failed", 0, 0, "power", "", "numkit:power:failed");
+                }
+                return numkit::narrowDoubleToSingleIf(numkit::narrowComplexIfReal(out, p), wantSingle, p);
+            }
+            Value out = Value::matrixUninit(r, r, ValueType::DOUBLE, p);
+            const keel::Error err = keel::linalg::matpow_int(
+                a.viewMatDouble(scratch), n,
+                keel::MutMatRef<keel::f64>({out.doubleDataMut(), r * r}, r, r),
+                scratch.allocator());
+            if (!err.is_ok()) {
+                if (err.code == keel::ErrorCode::Singular) {
+                    keel::fill_n(out.doubleDataMut(), r * r, keel::Limits<keel::f64>::infinity());
+                    return numkit::narrowDoubleToSingleIf(out, wantSingle, p);
+                }
+                throw Error("mpower: matrix power computation failed", 0, 0, "power", "", "numkit:power:failed");
+            }
+            return numkit::narrowDoubleToSingleIf(out, wantSingle, p);
         }
         const keel::c64 expC = bCplx ? b.toComplex() : keel::c64(bs, 0.0);
         const bool realOperands = !a.isComplex() && !bCplx;
@@ -594,25 +615,39 @@ Value mpower(const Value &a, const Value &b, keel::Allocator *mr)
             throw Error("mpower: matrix exponent must be square", 0, 0, "mpower", "", "numkit:mpower:notSquare");
         argcheck::require(a, "mpower", "A", 1, argcheck::kNumericLogicalChar);
         argcheck::require(b, "mpower", "B", 2, argcheck::kNumericLogicalChar);
-        const bool outSingle = (a.type() == ValueType::SINGLE || a.type() == ValueType::COMPLEX_SINGLE ||
-                                b.type() == ValueType::SINGLE || b.type() == ValueType::COMPLEX_SINGLE);
+        const bool outSingle = detail::isSingleFloat(a) || detail::isSingleFloat(b);
         if (b.isEmpty())
             return Value::matrix(0u, 0u, outSingle ? ValueType::SINGLE : ValueType::DOUBLE, p);
-        Value bWork = b.isSparse() ? b.toFull(p) : b;
-        if (!a.isComplex() && !bWork.isComplex()) {
+        const keel::usize n = b.dims().rows();
+        keel::ArenaTemp scratch = keel::get_scratch(p);
+        auto throwScalarMatpowErr = [](const keel::Error &err) {
+            throw Error(err.code == keel::ErrorCode::NotConverged
+                            ? "expm: Pade denominator is singular"
+                            : "mpower: matrix power computation failed",
+                        0, 0, "mpower", "",
+                        err.code == keel::ErrorCode::NotConverged
+                            ? "numkit:expm:singular"
+                            : "numkit:mpower:failed");
+        };
+        if (!a.isComplex() && !b.isComplex()) {
             const keel::f64 av = a.toScalar();
-            if (av > 0.0) {
-                Value scaled = numkit::math::times(Value::scalar(keel::log(av), p),
-                                                   numkit::widenToFloat64(bWork, p), p);
-                Value res = expm(scaled, p);
-                return numkit::narrowDoubleToSingleIf(res, outSingle, p);
+            if (av > 0.0 && keel::is_finite(av)) {
+                Value out = Value::matrixUninit(n, n, ValueType::DOUBLE, p);
+                const keel::Error err = keel::linalg::scalar_matpow(
+                    av, b.viewMatDouble(scratch),
+                    keel::MutMatRef<keel::f64>({out.doubleDataMut(), n * n}, n, n),
+                    scratch.allocator());
+                if (!err.is_ok()) throwScalarMatpowErr(err);
+                return numkit::narrowDoubleToSingleIf(out, outSingle, p);
             }
         }
-        const keel::c64 lna = keel::log(a.toComplex());
-        Value scaled = numkit::math::times(Value::complexScalar(lna, p),
-                                           numkit::widenToFloat64(bWork, p), p);
-        Value res = narrowComplex(expm(scaled, p), p);
-        return numkit::narrowDoubleToSingleIf(res, outSingle, p);
+        Value out = Value::complexMatrixUninit(n, n, p);
+        const keel::Error err = keel::linalg::scalar_matpow(
+            a.toComplex(), b.viewMatComplex(scratch),
+            keel::MutMatRef<keel::c64>({out.complexDataMut(), n * n}, n, n),
+            scratch.allocator());
+        if (!err.is_ok()) throwScalarMatpowErr(err);
+        return numkit::narrowDoubleToSingleIf(numkit::narrowComplex(keel::move(out), p), outSingle, p);
     }
     throw Error("Matrix power not implemented", 0, 0, "power", "",
                 "numkit:power:notImplemented");

@@ -105,30 +105,16 @@ void planerot(const Value &x, keel::MutArrayRef<Value> outs, keel::Allocator *mr
     const bool wantSingle = (x.type() == ValueType::SINGLE);
     keel::ArenaTemp scratch = keel::get_scratch(mr);
     const auto xyv = x.viewDouble(scratch);
-    const keel::f64 xv = xyv[0];
-    const keel::f64 yv = xyv[1];
 
     Value G = Value::matrix(2, 2, ValueType::DOUBLE, mr);
-    Value yo = Value::matrix(2, 1, ValueType::DOUBLE, mr);
-    keel::f64 *gd = G.doubleDataMut();
-    keel::f64 *yd = yo.doubleDataMut();
-
-    if (xv == 0.0 && yv == 0.0) {
-        gd[0] = 1.0; gd[1] = 0.0; gd[2] = 0.0; gd[3] = 1.0;
-        yd[0] = 0.0; yd[1] = 0.0;
-    } else {
-        const keel::f64 r = keel::hypot(xv, yv);
-        const keel::f64 c = xv / r;
-        const keel::f64 s = yv / r;
-        gd[0] = c;
-        gd[1] = -s;
-        gd[2] = s;
-        gd[3] = c;
-        yd[0] = r;
-        yd[1] = 0.0;
-    }
+    const bool needY = outs.size() >= 2u;
+    Value yo = needY ? Value::matrix(2, 1, ValueType::DOUBLE, mr) : Value();
+    (void)keel::linalg::planerot(
+        xyv,
+        keel::MutMatRef<keel::f64>({G.doubleDataMut(), 4u}, 2u, 2u),
+        needY ? keel::MutArrayRef<keel::f64>(yo.doubleDataMut(), 2u) : keel::MutArrayRef<keel::f64>{});
     if (!outs.empty()) outs[0] = numkit::narrowDoubleToSingleIf(G, wantSingle, mr);
-    if (outs.size() >= 2u) outs[1] = numkit::narrowDoubleToSingleIf(yo, wantSingle, mr);
+    if (needY) outs[1] = numkit::narrowDoubleToSingleIf(yo, wantSingle, mr);
 }
 
 } // namespace numkit::linalg

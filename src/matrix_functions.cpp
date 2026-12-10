@@ -146,24 +146,15 @@ Value sqrtmSingleOut(const Value &a, keel::Allocator *mr)
 
 keel::f64 sqrtmRelResidual1(const Value &a, const Value &x, keel::Allocator *mr)
 {
-    const keel::usize n = keel::as<keel::usize>(a.dims().dim(0));
-    if (n == 0u) return 0.0;
+    if (a.dims().dim(0) == 0u) return 0.0;
     keel::ArenaTemp scratch = keel::get_scratch(mr);
-    const Value Aw = numkit::widenSingleToDouble(a, scratch.allocator());
-    const Value Xw = numkit::widenSingleToDouble(x, scratch.allocator());
-    const keel::ArrayRef<keel::c64> ac = Aw.viewComplex(scratch);
-    const keel::ArrayRef<keel::c64> xc = Xw.viewComplex(scratch);
-    keel::Array<keel::c64> diff(n * n, scratch.allocator());
-    keel::linalg::blas::gemm(
-        keel::linalg::MatrixTranspose::NoTrans,
-        keel::linalg::MatrixTranspose::NoTrans,
-        n, n, n, keel::c64(1.0, 0.0),
-        xc.data(), n, xc.data(), n,
-        keel::c64(0.0, 0.0), diff.data(), n);
-    keel::vmath::sub(ac.data(), diff.data(), diff.data(), n * n);
-    const keel::f64 nA = keel::linalg::matrix_norm_1(keel::MatRef<keel::c64>(ac, n, n));
-    const keel::f64 nR = keel::linalg::matrix_norm_1(keel::MatRef<keel::c64>(diff.as_ref(), n, n));
-    return nR / keel::max(nA, keel::Limits<keel::f64>::kEpsilon);
+    const bool anyCplx = a.isComplex() || x.isComplex();
+    const keel::Result<keel::f64> res = anyCplx
+        ? keel::linalg::sqrtm_rel_residual_1(
+              a.viewMatComplex(scratch), x.viewMatComplex(scratch), scratch.allocator())
+        : keel::linalg::sqrtm_rel_residual_1(
+              a.viewMatDouble(scratch), x.viewMatDouble(scratch), scratch.allocator());
+    return res.value_or(0.0);
 }
 
 Value logmSingleOut(const Value &a, keel::Allocator *mr)

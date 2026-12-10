@@ -104,52 +104,24 @@ Value null(const Value &a, const Value &tol, keel::Allocator *mr)
             return Value::matrix(n, 0u, wantSingle ? ValueType::SINGLE : ValueType::DOUBLE, mr);
         keel::ArenaTemp scratch = keel::get_scratch(mr);
         keel::Array<keel::usize> pivCols(r, scratch.allocator());
-        keel::Array<keel::u8> isPiv(n, keel::u8{0}, scratch.allocator());
         if (r > 0u) {
-            const keel::ArrayRef<keel::f64> jbv = jb.viewDouble(scratch);
-            keel::Array<keel::usize> rIdx(r, scratch.allocator());
-            keel::iota(rIdx.as_mut_ref(), keel::usize{0});
-            keel::for_each(rIdx.as_ref(), [&](keel::usize i) {
-                const keel::usize pc = keel::as<keel::usize>(jbv[i]) - 1u;
-                pivCols[i] = pc;
-                if (pc < n) isPiv[pc] = 1u;
-            });
+            keel::transform(jb.viewDouble(scratch),
+                            [](keel::f64 v) noexcept { return keel::as<keel::usize>(v) - 1u; },
+                            pivCols.as_mut_ref());
         }
-        keel::Array<keel::usize> freeCols(nFree, scratch.allocator());
-        keel::usize freePos = 0u;
-        keel::Array<keel::usize> cIdx(n, scratch.allocator());
-        keel::iota(cIdx.as_mut_ref(), keel::usize{0});
-        keel::for_each(cIdx.as_ref(), [&](keel::usize j) {
-            if (!isPiv[j] && freePos < nFree) freeCols[freePos++] = j;
-        });
-        const keel::usize rm = keel::as<keel::usize>(R.dims().dim(0));
-        keel::Array<keel::usize> fIdx(nFree, scratch.allocator());
-        keel::iota(fIdx.as_mut_ref(), keel::usize{0});
-        keel::Array<keel::usize> pIdx(r, scratch.allocator());
-        keel::iota(pIdx.as_mut_ref(), keel::usize{0});
         if (R.isComplex()) {
             Value Z = Value::complexMatrix(n, nFree, mr);
-            keel::c64 *zd = Z.complexDataMut();
-            const keel::ArrayRef<keel::c64> rd = R.viewComplex(scratch);
-            keel::for_each(fIdx.as_ref(), [&](keel::usize k) {
-                const keel::usize fc = freeCols[k];
-                zd[fc + k * n] = keel::c64(1.0, 0.0);
-                keel::for_each(pIdx.as_ref(), [&](keel::usize i) {
-                    zd[pivCols[i] + k * n] = -rd[i + fc * rm];
-                });
-            });
+            (void)keel::linalg::null_rational_from_rref(
+                R.viewMatComplex(scratch), pivCols.as_ref(),
+                keel::MutMatRef<keel::c64>({Z.complexDataMut(), n * nFree}, n, nFree),
+                scratch.allocator());
             return numkit::narrowDoubleToSingleIf(numkit::narrowComplexIfReal(Z, mr), wantSingle, mr);
         }
         Value Z = Value::matrix(n, nFree, ValueType::DOUBLE, mr);
-        keel::f64 *zd = Z.doubleDataMut();
-        const keel::ArrayRef<keel::f64> rd = R.viewDouble(scratch);
-        keel::for_each(fIdx.as_ref(), [&](keel::usize k) {
-            const keel::usize fc = freeCols[k];
-            zd[fc + k * n] = 1.0;
-            keel::for_each(pIdx.as_ref(), [&](keel::usize i) {
-                zd[pivCols[i] + k * n] = -rd[i + fc * rm];
-            });
-        });
+        (void)keel::linalg::null_rational_from_rref(
+            R.viewMatDouble(scratch), pivCols.as_ref(),
+            keel::MutMatRef<keel::f64>({Z.doubleDataMut(), n * nFree}, n, nFree),
+            scratch.allocator());
         return numkit::narrowDoubleToSingleIf(Z, wantSingle, mr);
     }
     const keel::f64 tolVal = tol.isUnset() ? -1.0 : tol.toScalar();
@@ -183,28 +155,18 @@ Value subspace(const Value &a, const Value &b, keel::Allocator *mr)
                     0, 0, "subspace", "", "numkit:subspace:dimMismatch");
 
     const bool wantSingle = detail::isSingleFloat(a) || detail::isSingleFloat(b);
-    auto Qa = numkit::widenSingleToDouble(orth(a, Value(), mr), mr);
-    auto Qb = numkit::widenSingleToDouble(orth(b, Value(), mr), mr);
-    const keel::usize na = keel::as<keel::usize>(Qa.dims().dim(1));
-    const keel::usize nb = keel::as<keel::usize>(Qb.dims().dim(1));
-    if (na == 0 || nb == 0) return numkit::narrowDoubleToSingleIf(Value::scalar(0.0, mr), wantSingle, mr);
-
-    auto Mout = Value::matrix(na, nb, ValueType::DOUBLE, mr);
-    if (mA > 0) {
-        keel::linalg::blas::gemm(
-            keel::linalg::MatrixTranspose::Trans,
-            keel::linalg::MatrixTranspose::NoTrans,
-            na, nb, mA, 1.0,
-            Qa.doubleData(), mA,
-            Qb.doubleData(), mB,
-            0.0, Mout.doubleDataMut(), na);
-    }
-
-    auto s = detail::svd_values(Mout, mr);
-    const keel::usize k = s.numel();
-    if (k == 0) return numkit::narrowDoubleToSingleIf(Value::scalar(0.0, mr), wantSingle, mr);
-    const keel::f64 smin = keel::linalg::clamped_min_sv(keel::ArrayRef<keel::f64>(s.doubleData(), k));
-    return numkit::narrowDoubleToSingleIf(Value::scalar(keel::acos(smin), mr), wantSingle, mr);
+    const Value Qa = numkit::widenSingleToDouble(orth(a, Value(), mr), mr);
+    const Value Qb = numkit::widenSingleToDouble(orth(b, Value(), mr), mr);
+    keel::ArenaTemp scratch = keel::get_scratch(mr);
+    const keel::Result<keel::f64> angle = (Qa.isComplex() || Qb.isComplex())
+        ? keel::linalg::subspace_angle(
+              Qa.viewMatComplex(scratch), Qb.viewMatComplex(scratch), scratch.allocator())
+        : keel::linalg::subspace_angle(
+              Qa.viewMatDouble(scratch), Qb.viewMatDouble(scratch), scratch.allocator());
+    if (!angle.is_ok())
+        throw Error("subspace: failed to compute subspace angle",
+                    0, 0, "subspace", "", "numkit:subspace:failed");
+    return numkit::narrowDoubleToSingleIf(Value::scalar(angle.value(), mr), wantSingle, mr);
 }
 
 } // namespace numkit::linalg
