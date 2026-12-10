@@ -14,6 +14,7 @@ namespace {
 
 using sys::entry;
 using sys::entryMulti;
+using sys::entryMultiCtx;
 using sys::entryMultiOpts;
 using sys::entryN;
 using sys::entryOpts;
@@ -36,24 +37,24 @@ constexpr BuiltinEntry kLinalgBuiltins[] = {
     entry<"cond",    &cond, 1u>(),
     entry<"normest", &normest>(),
     entry<"rcond",   &rcond>(),
-    entry<"condest", &condest>(),
+    entryMulti<"condest", 1u, 2u, 2u, &condest>(),
     entryMulti<"condeig", 1u, 1u, 3u, &condeig>(),
 
     // Decompositions & factor updates
-    entryMulti<"chol", 1u, 3u, 2u, &chol>(),
-    entryMulti<"lu",   1u, 2u, 4u, &lu>(),
+    entryMulti<"chol", 1u, 3u, 3u, &chol>(),
+    entryMulti<"lu",   1u, 2u, 5u, &lu>(),
     entryMulti<"qr",   1u, 3u, 3u, &qr>(),
-    entryMulti<"svd",  1u, 2u, 3u, &svd>(),
-    entry<"cholupdate", &cholupdate, 2u>(),
+    entryMulti<"svd",  1u, 3u, 3u, &svd>(),
+    entryMulti<"cholupdate", 2u, 3u, 2u, &cholupdate>(),
     entryMulti<"qrupdate",  4u, 4u, 2u, &qrupdate>(),
     entryMulti<"qrinsert",  4u, 5u, 2u, &qrinsert>(),
     entryMulti<"qrdelete",  3u, 4u, 2u, &qrdelete>(),
-    entryMulti<"qz",        2u, 3u, 4u, &qz>(),
+    entryMulti<"qz",        2u, 3u, 6u, &qz>(),
     entryMulti<"ordqz",     5u, 5u, 4u, &ordqz>(),
     entryMulti<"gsvd",      2u, 3u, 5u, &gsvd>(),
     entryMulti<"ordschur",  3u, 3u, 2u, &ordschur>(),
     entryMultiOpts<"eigs",  1u, 3u, &eigs>(),
-    entryMulti<"svds",      1u, 4u, 3u, &svds>(),
+    entryMulti<"svds",      1u, 4u, 4u, &svds>(),
     entryMulti<"svdsketch", 1u, 2u, 3u, &svdsketch>(),
     entryMulti<"svdappend", 4u, 4u, 3u, &svdappend>(),
     entryMulti<"balance",   1u, 2u, 3u, &balance>(),
@@ -66,21 +67,21 @@ constexpr BuiltinEntry kLinalgBuiltins[] = {
     entry<"subspace", &subspace>(),
 
     // Eigenvalues, Hessenberg, Schur, Sylvester
-    entryMulti<"eig",     1u, 3u, 3u, &eig>(),
+    entryMulti<"eig",     1u, 4u, 3u, &eig>(),
     entryMulti<"hess",    1u, 1u, 2u, &hess>(),
     entryMulti<"schur",   1u, 2u, 2u, &schur>(),
     entry<"sylvester",    &sylvester>(),
     entryMulti<"cdf2rdf", 2u, 2u, 2u, &cdf2rdf>(),
     entryMulti<"rsf2csf", 2u, 2u, 2u, &rsf2csf>(),
-    entryMultiOpts<"polyeig", 2u, 2u, &polyeig>(),
-    entry<"ordeig",       &ordeig>(),
+    entryMultiOpts<"polyeig", 2u, 3u, &polyeig>(),
+    entryN<"ordeig", 1u, 2u, &ordeig>(),
 
     // Matrix functions
     entry<"expm",  &expm>(),
-    entry<"logm",  &logm>(),
-    entry<"sqrtm", &sqrtm>(),
+    entryMulti<"logm",  1u, 1u, 2u, &logm>(),
+    entryMulti<"sqrtm", 1u, 1u, 3u, &sqrtm>(),
     entry<"expmv", &expmv>(),
-    entry<"funm",  static_cast<Value (*)(const Value &, const Value &, PluginContext *, keel::Allocator *)>(&funm), 2u, 1u>(),
+    entryMultiCtx<"funm", 2u, 2u, 2u, static_cast<void (*)(const Value &, const Value &, PluginContext *, keel::MutArrayRef<Value>, keel::Allocator *)>(&funm)>(),
 
     // Matrix structure predicates
     entry<"issymmetric", &issymmetric, 1u>(),
@@ -92,7 +93,7 @@ constexpr BuiltinEntry kLinalgBuiltins[] = {
     entryMulti<"bandwidth", 1u, 2u, 2u, &bandwidth>(),
 
     // Linear solvers
-    entry<"linsolve",   &linsolve,   2u>(),
+    entryMulti<"linsolve", 2u, 3u, 2u, &linsolve>(),
     entry<"lsqminnorm", &lsqminnorm, 2u>(),
     entryMulti<"lsqnonneg", 2u, 3u, 5u, &lsqnonneg>(),
 
@@ -125,16 +126,26 @@ constexpr BuiltinEntry kLinalgBuiltins[] = {
     entryN<"diag",    1u, 2u, &diag>(),
     entryOpts<"blkdiag", 0u, &blkdiag>(),
     entryN<"magic",     1u, 1u, &magic>(),
-    entryN<"hilb",      1u, 1u, &hilb>(),
-    entryN<"invhilb",   1u, 1u, &invhilb>(),
-    entryN<"pascal",    1u, 1u, &pascal>(),
+    entryN<"hilb",      1u, 2u, static_cast<Value (*)(const Value &, const Value &, keel::Allocator *)>(&hilb)>(),
+    entryN<"invhilb",   1u, 2u, static_cast<Value (*)(const Value &, const Value &, keel::Allocator *)>(&invhilb)>(),
+    entryN<"pascal",    1u, 3u, static_cast<Value (*)(const Value &, const Value &, const Value &, keel::Allocator *)>(&pascal)>(),
     entryN<"toeplitz",  1u, 2u, &toeplitz>(),
     entry<"vander",     &vander>(),
-    entryN<"wilkinson", 1u, 1u, &wilkinson>(),
-    entry<"rosser",     &rosser>(),
-    entryN<"hadamard",  1u, 1u, &hadamard>(),
+    entryN<"wilkinson", 1u, 2u, static_cast<Value (*)(const Value &, const Value &, keel::Allocator *)>(&wilkinson)>(),
+    entryN<"rosser",    0u, 1u, static_cast<Value (*)(const Value &, keel::Allocator *)>(&rosser)>(),
+    entryN<"hadamard",  1u, 2u, static_cast<Value (*)(const Value &, const Value &, keel::Allocator *)>(&hadamard)>(),
     entryN<"hankel",    1u, 2u, &hankel>(),
     entry<"compan",     &compan>(),
+
+    // Sparse graph, ordering, matching & incomplete factorizations
+    entryN<"amd",         1u, 2u, &amd>(),
+    entryMulti<"symamd",  1u, 2u, 2u, &symamd>(),
+    entryMulti<"colamd",  1u, 2u, 2u, &colamd>(),
+    entry<"sprank",       &sprank>(),
+    entryMulti<"dmperm",  1u, 1u, 6u, &dmperm>(),
+    entryMulti<"etree",   1u, 2u, 2u, &etree>(),
+    entryMulti<"symbfact",1u, 3u, 5u, &symbfact>(),
+    entryMulti<"ilu",     1u, 2u, 3u, &ilu>(),
 };
 
 constexpr HelpItem kLinalgHelp[] = {

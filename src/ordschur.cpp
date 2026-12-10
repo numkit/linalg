@@ -56,6 +56,25 @@ void ordschur_select(const Value &u, const Value &t, const Value &select,
         return;
     }
 
+    keel::ArenaTemp scratch = keel::get_scratch(mr);
+    keel::Array<keel::u8> sel(n, scratch.allocator());
+    select.copyAsLogicalBytes(sel.as_mut_ref());
+
+    if (!u.isComplex() && !t.isComplex()) {
+        auto U_out = Value::matrix(n, n, ValueType::DOUBLE, mr);
+        auto T_out = Value::matrix(n, n, ValueType::DOUBLE, mr);
+        u.copyAsDouble({U_out.doubleDataMut(), n * n});
+        t.copyAsDouble({T_out.doubleDataMut(), n * n});
+        (void)keel::linalg::ordschur_real(
+            sel.as_ref(),
+            keel::MutMatRef<keel::f64>({U_out.doubleDataMut(), n * n}, n, n),
+            keel::MutMatRef<keel::f64>({T_out.doubleDataMut(), n * n}, n, n),
+            mr);
+        if (!outs.empty()) outs[0] = numkit::narrowDoubleToSingleIf(U_out, wantSingle, mr);
+        if (outs.size() >= 2u) outs[1] = numkit::narrowDoubleToSingleIf(T_out, wantSingle, mr);
+        return;
+    }
+
     auto U_out = Value::complexMatrix(n, n, mr);
     auto T_out = Value::complexMatrix(n, n, mr);
     keel::c64 *Uc = U_out.complexDataMut();
@@ -63,10 +82,6 @@ void ordschur_select(const Value &u, const Value &t, const Value &select,
 
     t.copyAsComplex({Tc, n * n});
     u.copyAsComplex({Uc, n * n});
-
-    keel::ArenaTemp scratch = keel::get_scratch(mr);
-    keel::Array<keel::u8> sel(n, scratch.allocator());
-    select.copyAsLogicalBytes(sel.as_mut_ref());
 
     (void)keel::linalg::ordschur_complex(
         sel.as_ref(),
@@ -95,10 +110,14 @@ void ordschur_domain(const Value &u, const Value &t, keel::StringRef domain,
 
     keel::ArenaTemp scratch = keel::get_scratch(mr);
     keel::Array<keel::u8> sel(n, keel::u8{0}, scratch.allocator());
-    keel::linalg::ordschur_domain_mask(
-        t.viewMatComplex(scratch),
-        dom,
-        sel.as_mut_ref());
+    if (!t.isComplex()) {
+        keel::Array<keel::c64> evals(n, scratch.allocator());
+        (void)keel::linalg::schur_quasi_tri_eigvals(t.viewMatDouble(scratch), evals.as_mut_ref(), 1e-14);
+        Value diagEval = Value::fromDiag(evals.as_ref(), n, n, ValueType::COMPLEX, scratch.allocator());
+        keel::linalg::ordschur_domain_mask(diagEval.viewMatComplex(scratch), dom, sel.as_mut_ref());
+    } else {
+        keel::linalg::ordschur_domain_mask(t.viewMatComplex(scratch), dom, sel.as_mut_ref());
+    }
     Value select = (n == 1u)
         ? Value::logicalScalar(sel[0] != 0u, mr)
         : Value::fromVector(sel.as_ref(), /*asRow=*/true, ValueType::LOGICAL, mr);
@@ -112,7 +131,9 @@ void ordschur(const Value &u, const Value &t, const Value &clusters,
               keel::MutArrayRef<Value> outs, keel::Allocator *mr)
 {
     if (clusters.isText()) {
-        ordschur_domain(u, t, clusters.toString(), outs, mr);
+        keel::String kw = clusters.toString();
+        kw.to_ascii_lower_in_place();
+        ordschur_domain(u, t, kw.as_ref(), outs, mr);
     } else {
         ordschur_select(u, t, clusters, outs, mr);
     }

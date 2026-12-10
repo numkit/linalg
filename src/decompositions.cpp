@@ -14,6 +14,7 @@
 #include <keel/tuple.h>
 #include <numkit/linalg.hpp>
 #include <numkit/value/sparse_ops.hpp>
+#include <numkit/value/tensor_ops.hpp>
 
 #include "linalg_internal.hpp"
 #include <numkit/value/argcheck.hpp>
@@ -319,15 +320,18 @@ void chol(const Value &a, const Value &opt1, const Value &opt2,
     argcheck::requireFloat(a, "chol", "A", 1);
 
     bool lower = false;
+    bool vectorP = false;
     auto parseOpt = [&](const Value &o) {
         if (o.isUnset()) return;
         if (!o.isText())
-            throw Error("chol: option must be 'lower' or 'upper'",
+            throw Error("chol: option must be 'lower', 'upper', 'vector', or 'matrix'",
                         0, 0, "chol", "", "numkit:chol:BadOpt");
         keel::String s = o.toString();
         s.to_ascii_lower_in_place();
-        if      (s == "lower") lower = true;
-        else if (s == "upper") lower = false;
+        if      (s == "lower")  lower = true;
+        else if (s == "upper")  lower = false;
+        else if (s == "vector") vectorP = true;
+        else if (s == "matrix") vectorP = false;
         else
             throw Error(keel::format("chol: unknown option '{}'", o.toString()),
                         0, 0, "chol", "", "numkit:chol:BadOpt");
@@ -347,12 +351,27 @@ void chol(const Value &a, const Value &opt1, const Value &opt2,
     if (n == 0) {
         if (!outs.empty()) outs[0] = Value::matrix(0, 0, a.type(), mr);
         if (outs.size() >= 2u) outs[1] = Value::scalar(0.0, mr);
+        if (outs.size() >= 3u) outs[2] = Value::matrix(vectorP ? 1u : 0u, 0u, ValueType::DOUBLE, mr);
         return;
     }
 
     if (a.isSparse()) {
         keel::usize failPos = 0u;
-        Value R = numkit::sparseChol(a, lower, failPos, mr);
+        Value R, P;
+        if (outs.size() >= 3u) {
+            numkit::sparseCholOrd(a, lower, vectorP, failPos, R, P, mr);
+            if (failPos != 0u) {
+                outs[0] = keel::move(R);
+                outs[1] = Value::scalar(keel::as<keel::f64>(failPos), mr);
+                outs[2] = keel::move(P);
+                return;
+            }
+            outs[0] = keel::move(R);
+            outs[1] = Value::scalar(0.0, mr);
+            outs[2] = keel::move(P);
+            return;
+        }
+        R = numkit::sparseChol(a, lower, failPos, mr);
         if (failPos != 0u) {
             if (outs.size() < 2u)
                 throw Error("chol: matrix is not positive-definite", 0, 0, "chol", "", "numkit:chol:notPosDef");
@@ -364,6 +383,8 @@ void chol(const Value &a, const Value &opt1, const Value &opt2,
         if (outs.size() >= 2u) outs[1] = Value::scalar(0.0, mr);
         return;
     }
+
+    argcheck::checkNargout(outs.size(), 2u, "chol");
 
     const bool wantSingle = detail::isSingleFloat(a);
     const Value Aw = numkit::widenSingleToDouble(a, mr);
@@ -459,19 +480,22 @@ void lu(const Value &a, const Value &opt,
 
     if (a.isSparse()) {
         if (outs.size() >= 2u) {
-            Value pOut, qOut;
-            numkit::sparseLu(a, outs.size(), outs[0], outs[1], pOut, qOut, vectorP, mr);
+            Value pOut, qOut, dOut;
+            numkit::sparseLu(a, outs.size(), outs[0], outs[1], pOut, qOut, vectorP, mr,
+                             outs.size() >= 5u ? &dOut : nullptr);
             if (outs.size() >= 3u) outs[2] = keel::move(pOut);
             if (outs.size() >= 4u) outs[3] = keel::move(qOut);
+            if (outs.size() >= 5u) outs[4] = keel::move(dOut);
         } else if (!outs.empty()) {
             outs[0] = detail::lu_combined(a.toFull(mr), mr);
         }
         return;
     }
 
+    argcheck::checkNargout(outs.size(), 3u, "lu");
     if (outs.size() >= 2u) {
         auto [L, U, P] = detail::lu_decompose(a, mr);
-        outs[0] = keel::move(L);
+        outs[0] = (outs.size() == 2u) ? mtimes(numkit::transpose2D(P, "lu", mr), L, mr) : keel::move(L);
         outs[1] = keel::move(U);
         if (outs.size() >= 3u)
             outs[2] = vectorP ? P.permMatrixToRowVec1(mr) : keel::move(P);
@@ -487,14 +511,15 @@ void qr(const Value &a, const Value &opt1, const Value &opt2,
 {
     bool econ = false;
     bool vectorP = false;
+    bool hasExplicitPerm = false;
     auto parseOpt = [&](const Value &o) {
         if (o.isUnset()) return;
         if (o.isText()) {
             keel::String s = o.toString();
             s.to_ascii_lower_in_place();
             if      (s == "econ")   econ = true;
-            else if (s == "vector") vectorP = true;
-            else if (s == "matrix") vectorP = false;
+            else if (s == "vector") { vectorP = true; hasExplicitPerm = true; }
+            else if (s == "matrix") { vectorP = false; hasExplicitPerm = true; }
             else throw Error(keel::format("qr: unknown option '{}'", s),
                              0, 0, "qr", "", "numkit:qr:option");
         } else if (o.numel() == 1 && o.toScalar() == 0.0) {
@@ -532,7 +557,7 @@ void qr(const Value &a, const Value &opt1, const Value &opt2,
             const keel::usize k = keel::min(m, n);
             Q = Q.sliceCols(0u, k, mr);
             R = R.sliceBlock(k, n, mr);
-            vectorP = true;
+            if (!hasExplicitPerm) vectorP = true;
         }
         outs[0] = keel::move(Q);
         outs[1] = keel::move(R);
@@ -573,24 +598,30 @@ void qr(const Value &a, const Value &opt1, const Value &opt2,
 
 // ── SVD ──────────────────────────────────────────────────────────────────────
 
-void svd(const Value &a, const Value &opt,
+void svd(const Value &a, const Value &opt1, const Value &opt2,
          keel::MutArrayRef<Value> outs, keel::Allocator *mr)
 {
     bool econ = false;
-    if (!opt.isUnset()) {
+    bool vectorS = false;
+    auto parseOpt = [&](const Value &opt) {
+        if (opt.isUnset()) return;
         if (opt.isText()) {
             keel::String s = opt.toString();
             s.to_ascii_lower_in_place();
-            if (s == "econ") econ = true;
+            if      (s == "econ")   econ = true;
+            else if (s == "vector") vectorS = true;
+            else if (s == "matrix") vectorS = false;
             else throw Error(keel::format("svd: unknown option '{}'", s),
                              0, 0, "svd", "", "numkit:svd:badOption");
         } else if (opt.isScalar() && opt.toScalar() == 0.0) {
             econ = true;
         } else {
-            throw Error("svd: invalid second argument",
+            throw Error("svd: invalid option argument",
                         0, 0, "svd", "", "numkit:svd:badArg");
         }
-    }
+    };
+    parseOpt(opt1);
+    parseOpt(opt2);
 
     if (outs.size() >= 2u) {
         auto [U, S, V] = detail::svd_decompose(a, mr);
@@ -601,11 +632,22 @@ void svd(const Value &a, const Value &opt,
             S = S.sliceBlock(k, k, mr);
             V = V.sliceCols(0u, k, mr);
         }
+        if (vectorS) {
+            const ValueType sType = detail::isSingleFloat(a) ? ValueType::SINGLE : ValueType::DOUBLE;
+            S = (S.dims().rows() == 0u || S.dims().cols() == 0u)
+                ? Value::matrix(0u, 1u, sType, mr)
+                : diag(S, Value(), mr);
+        }
         outs[0] = keel::move(U);
         outs[1] = keel::move(S);
         if (outs.size() >= 3u) outs[2] = keel::move(V);
     } else if (!outs.empty()) {
-        outs[0] = detail::svd_values(a, mr);
+        if (a.numel() == 0u) {
+            const ValueType sType = detail::isSingleFloat(a) ? ValueType::SINGLE : ValueType::DOUBLE;
+            outs[0] = Value::matrix(0u, 1u, sType, mr);
+        } else {
+            outs[0] = detail::svd_values(a, mr);
+        }
     }
 }
 

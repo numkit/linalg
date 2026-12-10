@@ -12,6 +12,7 @@
 #include <keel/ref.h>
 #include <keel/string.h>
 #include <numkit/linalg.hpp>
+#include <numkit/value/datatypes.hpp>
 #include <numkit/value/sparse_ops.hpp>
 #include <numkit/value/coercions.hpp>
 
@@ -52,154 +53,81 @@ inline Value trilTriuImpl(const Value &x, keel::i32 k, bool isLower, const char 
                     0, 0, fn, "", keel::format("numkit:{}:badType", fn));
 
     const auto &dd = x.dims();
-    if (dd.ndim() > Dims::kMaxRank)
-        throw Error(keel::format("{}: rank exceeds 32", fn),
-                    0, 0, fn, "", keel::format("numkit:{}:tooManyDims", fn));
+    if (dd.ndim() > 2)
+        throw Error(keel::format("{}: first input must be 2-D", fn),
+                    0, 0, fn, "", keel::format("numkit:{}:ndNotSupported", fn));
     if (x.isSparse())
         return isLower ? numkit::sparseTril(x, k, mr) : numkit::sparseTriu(x, k, mr);
 
     const keel::usize R = dd.rows(), C = dd.cols();
     return Value::transformByElemWidthToDims(x, dd, mr, [&](auto src, auto dst) {
         using Elem = typename decltype(src)::ValueType;
-        const keel::usize pageElems = R * C;
-        forEachOuterPage(dd, [&](keel::usize pp, const keel::usize *) {
-            const Elem *sp = src.data() + pp * pageElems;
-            Elem *dp = dst.data() + pp * pageElems;
-            if (isLower)
-                keel::linalg::tril_bytes_2d(sp, dp, R, C, keel::as<keel::i64>(k), sizeof(Elem));
-            else
-                keel::linalg::triu_bytes_2d(sp, dp, R, C, keel::as<keel::i64>(k), sizeof(Elem));
-        });
+        if (isLower)
+            keel::linalg::tril_bytes_2d(src.data(), dst.data(), R, C, keel::as<keel::i64>(k), sizeof(Elem));
+        else
+            keel::linalg::triu_bytes_2d(src.data(), dst.data(), R, C, keel::as<keel::i64>(k), sizeof(Elem));
     });
 }
 
-inline Value pageTransposeAny(const Value &x, bool conjugate, keel::Allocator *mr)
+inline Value applyFloatClassname(Value m, const Value &clsVal, const char *fn, keel::Allocator *mr)
 {
-    const ValueType t = x.type();
-    if (t == ValueType::CELL || t == ValueType::STRUCT || t == ValueType::STRING
-        || t == ValueType::FUNC_HANDLE || t == ValueType::OBJECT || t == ValueType::EMPTY)
-        throw Error("pagetranspose: unsupported input type",
-                    0, 0, "pagetranspose", "", "numkit:pagetranspose:badType");
-
-    const auto &d = x.dims();
-    const keel::usize m = d.rows(), n = d.cols();
-    const keel::usize p = (d.ndim() <= 2) ? 1u : d.trailingProduct(2);
-    const Dims outDims = (d.ndim() <= 2) ? Dims(n, m) : d.replaceLeading2(n, m);
-
-    if (t == ValueType::COMPLEX) {
-        auto out = Value::forDimsUninit(outDims, ValueType::COMPLEX, mr);
-        if (m > 0u && n > 0u && p > 0u)
-            keel::linalg::blas::transpose_pages_complex_3d<keel::c64>(
-                x.complexData(), out.complexDataMut(), m, n, p, conjugate);
-        return out;
-    }
-    if (t == ValueType::COMPLEX_SINGLE) {
-        auto out = Value::forDimsUninit(outDims, ValueType::COMPLEX_SINGLE, mr);
-        if (m > 0u && n > 0u && p > 0u)
-            keel::linalg::blas::transpose_pages_complex_3d<keel::c32>(
-                x.complexSingleData(), out.complexSingleDataMut(), m, n, p, conjugate);
-        return out;
-    }
-
-    return Value::transformByElemWidthToDims(x, outDims, mr, [&](auto src, auto dst) {
-        using Elem = typename decltype(src)::ValueType;
-        keel::linalg::blas::transpose_pages_bytes_3d(
-            src.data(), dst.data(), m, n, p, sizeof(Elem));
-    });
+    if (clsVal.isUnset()) return m;
+    if (!clsVal.isText() || (clsVal.isString() && !clsVal.isScalar()))
+        throw Error(keel::format("{}: classname must be 'double' or 'single'", fn),
+                    0, 0, fn, "", keel::format("numkit:{}:invalidClass", fn));
+    keel::String cls = clsVal.toString();
+    cls.to_ascii_lower_in_place();
+    if (cls == "double") return m;
+    if (cls == "single") return numkit::narrowDoubleToSingle(m, mr);
+    throw Error(keel::format("{}: classname must be 'double' or 'single'", fn),
+                0, 0, fn, "", keel::format("numkit:{}:invalidClass", fn));
 }
 
-template <typename T>
-inline keel::linalg::MatrixTranspose toPageBlasTrans(TranspOp tr) noexcept
+Value convertDenseBlkdiagBlock(const Value &v, ValueType targetType, keel::Allocator *mr)
 {
-    if (tr == TranspOp::None)
-        return keel::linalg::MatrixTranspose::NoTrans;
-    if constexpr (keel::IsSame<T, keel::c64> || keel::IsSame<T, keel::c32>) {
-        return (tr == TranspOp::CTranspose) ? keel::linalg::MatrixTranspose::ConjTrans
-                                            : keel::linalg::MatrixTranspose::Trans;
+    if (v.type() == targetType) return v;
+    if (targetType == ValueType::COMPLEX) {
+        Value tmp = v.isComplex() ? v : numkit::cast(v, "double", mr);
+        if (!tmp.isComplex()) tmp.promoteToComplex(mr);
+        return tmp;
+    }
+    if (targetType == ValueType::COMPLEX_SINGLE) {
+        if (v.type() == ValueType::COMPLEX)
+            return numkit::narrowDoubleToSingle(v, mr);
+        Value tmp = numkit::cast(v, "double", mr);
+        if (!tmp.isComplex()) tmp.promoteToComplex(mr);
+        return numkit::narrowDoubleToSingle(tmp, mr);
+    }
+    return numkit::cast(v, mtypeName(targetType), mr);
+}
+
+void fillPascalK1RowRec(keel::usize i, keel::usize j, keel::usize n, keel::f64 *dst) noexcept
+{
+    if (i >= n) return;
+    dst[i + j * n] = (j == 0u) ? 1.0 : ((i == j) ? -dst[(i - 1u) + (j - 1u) * n]
+                                                 : (dst[(i - 1u) + j * n] - dst[(i - 1u) + (j - 1u) * n]));
+    fillPascalK1RowRec(i + 1u, j, n, dst);
+}
+
+void fillPascalK1ColRec(keel::usize j, keel::usize n, keel::f64 *dst) noexcept
+{
+    if (j >= n) return;
+    fillPascalK1RowRec(j, j, n, dst);
+    fillPascalK1ColRec(j + 1u, n, dst);
+}
+
+void fillVanderComplexCols(keel::usize col, keel::usize n, const keel::c64 *vv,
+                           keel::c64 *mp, keel::ArrayRef<keel::usize> rIdx) noexcept
+{
+    const keel::usize off = col * n;
+    if (col + 1u == n) {
+        keel::for_each(rIdx, [&](keel::usize i) { mp[off + i] = keel::c64(1.0, 0.0); });
     } else {
-        return keel::linalg::MatrixTranspose::Trans;
+        const keel::usize nextOff = (col + 1u) * n;
+        keel::for_each(rIdx, [&](keel::usize i) { mp[off + i] = mp[nextOff + i] * vv[i]; });
     }
-}
-
-template <typename T> constexpr ValueType pagemtimesElemType();
-template <> constexpr ValueType pagemtimesElemType<keel::f64>() { return ValueType::DOUBLE; }
-template <> constexpr ValueType pagemtimesElemType<keel::f32>() { return ValueType::SINGLE; }
-template <> constexpr ValueType pagemtimesElemType<keel::c64>() { return ValueType::COMPLEX; }
-template <> constexpr ValueType pagemtimesElemType<keel::c32>() { return ValueType::COMPLEX_SINGLE; }
-
-template <typename T>
-Value pagemtimesImpl(const Value &x, TranspOp tx, const Value &y, TranspOp ty, keel::Allocator *mr)
-{
-    const auto &xd = x.dims();
-    const auto &yd = y.dims();
-    const keel::i32 xnd = xd.ndim();
-    const keel::i32 ynd = yd.ndim();
-    if (xnd < 2 || ynd < 2)
-        throw Error("pagemtimes: each input must have at least 2 dimensions",
-                    0, 0, "pagemtimes", "", "numkit:pagemtimes:rank");
-
-    const keel::usize xRowDim = xd.dim(0), xColDim = xd.dim(1);
-    const keel::usize yRowDim = yd.dim(0), yColDim = yd.dim(1);
-
-    const keel::usize M  = (tx == TranspOp::None) ? xRowDim : xColDim;
-    const keel::usize Kx = (tx == TranspOp::None) ? xColDim : xRowDim;
-    const keel::usize Ky = (ty == TranspOp::None) ? yRowDim : yColDim;
-    const keel::usize N  = (ty == TranspOp::None) ? yColDim : yRowDim;
-    if (Kx != Ky)
-        throw Error("pagemtimes: inner matrix dimensions must agree",
-                    0, 0, "pagemtimes", "", "numkit:pagemtimes:innerdim");
-    const keel::usize K = Kx;
-
-    constexpr keel::i32 kMaxNd = Dims::kMaxRank;
-    const keel::i32 xb = keel::max(0, xnd - 2);
-    const keel::i32 yb = keel::max(0, ynd - 2);
-    const keel::i32 outBatchNd = keel::max(xb, yb);
-    keel::usize xBatch[kMaxNd], yBatch[kMaxNd], outBatch[kMaxNd], outDimArr[kMaxNd], idxBuf[kMaxNd];
-    outDimArr[0] = M;
-    outDimArr[1] = N;
-
-    keel::usize batchN = 1u;
-    keel::MutArrayRef<keel::usize> idxRef(idxBuf, keel::as<keel::usize>(outBatchNd));
-    keel::iota(idxRef, keel::usize{0});
-    keel::for_each(idxRef, [&](keel::usize i) {
-        const keel::i32 ii = keel::as<keel::i32>(i);
-        xBatch[i] = (ii < xb) ? xd.dim(2 + ii) : 1u;
-        yBatch[i] = (ii < yb) ? yd.dim(2 + ii) : 1u;
-        if (xBatch[i] != yBatch[i] && xBatch[i] != 1u && yBatch[i] != 1u)
-            throw Error("pagemtimes: batch dimensions must broadcast "
-                        "(each axis must match or be 1)",
-                        0, 0, "pagemtimes", "", "numkit:pagemtimes:dimagree");
-        outBatch[i] = keel::max(xBatch[i], yBatch[i]);
-        batchN *= outBatch[i];
-        outDimArr[2u + i] = outBatch[i];
-    });
-
-    const Dims outDimsObj(outDimArr, 2 + outBatchNd);
-    if (M == 0u || N == 0u || K == 0u || batchN == 0u)
-        return Value::forDims(outDimsObj, pagemtimesElemType<T>(), mr);
-
-    auto z = Value::forDimsUninit(outDimsObj, pagemtimesElemType<T>(), mr);
-    T *zData = z.dataMut<T>();
-
-    keel::ArenaTemp viewScratch = keel::get_scratch(mr);
-    auto getTypedPtr = [&](const Value &v) -> const T * {
-        if constexpr (keel::IsSame<T, keel::c64>) return v.viewComplex(viewScratch).data();
-        else if constexpr (keel::IsSame<T, keel::c32>) return v.viewComplexSingle(viewScratch).data();
-        else if constexpr (keel::IsSame<T, keel::f32>) return v.viewSingle(viewScratch).data();
-        else return v.viewDouble(viewScratch).data();
-    };
-    const T *xp = getTypedPtr(x);
-    const T *yp = getTypedPtr(y);
-    const keel::usize lda = keel::max<keel::usize>(xRowDim, 1u);
-    const keel::usize ldb = keel::max<keel::usize>(yRowDim, 1u);
-    const keel::usize nb = keel::as<keel::usize>(outBatchNd);
-    keel::linalg::blas::gemm_batched_nd<T>(
-        toPageBlasTrans<T>(tx), toPageBlasTrans<T>(ty),
-        M, N, K,
-        xp, lda, keel::ArrayRef<keel::usize>(xBatch, nb),
-        yp, ldb, keel::ArrayRef<keel::usize>(yBatch, nb),
-        zData, M, keel::ArrayRef<keel::usize>(outBatch, nb));
-    return z;
+    if (col > 0u)
+        fillVanderComplexCols(col - 1u, n, vv, mp, rIdx);
 }
 
 } // namespace
@@ -241,8 +169,16 @@ Value diag(const Value &x, keel::i32 k, keel::Allocator *mr)
         t == ValueType::STRUCT || t == ValueType::FUNC_HANDLE || t == ValueType::OBJECT)
         throw Error("diag: inputs must be numeric, char, or logical",
                     0, 0, "diag", "", "numkit:diag:badType");
+    if (x.dims().ndim() > 2)
+        throw Error("diag: first input must be 2-D",
+                    0, 0, "diag", "", "numkit:diag:ndNotSupported");
     if (x.isSparse())
         return numkit::sparseDiag(x, k, mr);
+
+    const keel::usize R = x.dims().rows();
+    const keel::usize C = x.dims().cols();
+    if (R == 0u && C == 0u)
+        return Value::matrix(0u, 0u, t, mr);
 
     const keel::usize ak = keel::as<keel::usize>(k < 0 ? -keel::as<keel::i64>(k) : keel::as<keel::i64>(k));
     if (x.dims().isVector()) {
@@ -254,8 +190,6 @@ Value diag(const Value &x, keel::i32 k, keel::Allocator *mr)
                 src, k, keel::MutMatRef<Elem>(dst, m, m));
         });
     }
-    const keel::usize R = x.dims().rows();
-    const keel::usize C = x.dims().cols();
     const keel::usize len = keel::linalg::diag_length(R, C, k);
     return Value::transformByElemWidthToDims(x, Dims(len, 1u), mr, [&](auto src, auto dst) {
         using Elem = typename decltype(src)::ValueType;
@@ -278,30 +212,68 @@ Value diag(const Value &x, const Value &k, keel::Allocator *mr)
 Value blkdiag(keel::ArrayRef<Value> matrices, keel::Allocator *mr)
 {
     if (matrices.empty())
-        return Value();
+        return Value::matrix(0u, 0u, ValueType::DOUBLE, mr);
 
     keel::usize totalRows = 0u, totalCols = 0u;
-    ValueType t = ValueType::DOUBLE;
-    bool typeSet = false;
+    bool anySparse = false, anyComplex = false, anySingle = false;
+    bool anyDouble = false, anyChar = false, allLogical = true, sawInt = false;
+    ValueType intType = ValueType::DOUBLE;
+
     keel::for_each(matrices, [&](const Value &v) {
         if (v.dims().is3D() || v.dims().ndim() > 2)
             throw Error("blkdiag: 3D inputs are not supported",
                         0, 0, "blkdiag", "", "numkit:blkdiag:3D");
         totalRows += v.dims().rows();
         totalCols += v.dims().cols();
-        if (v.numel() == 0u) return;
         const ValueType vt = v.type();
         if (vt == ValueType::CELL || vt == ValueType::STRING ||
-            vt == ValueType::STRUCT || vt == ValueType::FUNC_HANDLE)
+            vt == ValueType::STRUCT || vt == ValueType::FUNC_HANDLE || vt == ValueType::OBJECT)
             throw Error("blkdiag: inputs must be numeric, char, or logical",
                         0, 0, "blkdiag", "", "numkit:blkdiag:badType");
-        if (!typeSet) { t = vt; typeSet = true; }
-        else if (vt != t)
-            throw Error("blkdiag: mixed input types are not supported",
-                        0, 0, "blkdiag", "", "numkit:blkdiag:mixedType");
+        if (v.isSparse()) anySparse = true;
+        if (v.isComplex()) anyComplex = true;
+        if (vt != ValueType::LOGICAL) allLogical = false;
+        if (vt == ValueType::SINGLE || vt == ValueType::COMPLEX_SINGLE) anySingle = true;
+        else if (vt == ValueType::DOUBLE || vt == ValueType::COMPLEX) anyDouble = true;
+        else if (vt == ValueType::CHAR) anyChar = true;
+        else if (isIntegerType(vt)) {
+            if (!sawInt) { intType = vt; sawInt = true; }
+            else if (intType != vt)
+                throw Error("blkdiag: mixed integer input types are not supported",
+                            0, 0, "blkdiag", "", "numkit:blkdiag:mixedType");
+        }
     });
 
-    Value out = Value::matrix(totalRows, totalCols, t, mr);
+    if (anySparse) {
+        keel::ArenaTemp scratch = keel::get_scratch(mr);
+        keel::Array<keel::i64> ri(scratch.allocator()), ci(scratch.allocator());
+        keel::Array<keel::c64> cv(scratch.allocator());
+        keel::usize rowOff = 0u, colOff = 0u;
+        keel::for_each(matrices, [&](const Value &v) {
+            const keel::usize R = v.dims().rows(), C = v.dims().cols();
+            if (v.numel() > 0u) {
+                Value spBlock = v.isSparse() ? v : SparseValueAccess::fromDense(v, scratch.allocator());
+                SparseValueAccess::appendSparseTriplets(spBlock, ri, ci, cv, colOff, rowOff, anyComplex);
+            }
+            rowOff += R;
+            colOff += C;
+        });
+        return SparseValueAccess::buildFromTripletArrays(
+            totalRows, totalCols, allLogical, anyComplex, ri, ci, cv, mr);
+    }
+
+    if (sawInt && anyComplex)
+        throw Error("blkdiag: cannot mix integer and complex types",
+                    0, 0, "blkdiag", "", "numkit:blkdiag:mixedType");
+
+    ValueType targetType = ValueType::DOUBLE;
+    if (anyChar) targetType = ValueType::CHAR;
+    else if (sawInt) targetType = intType;
+    else if (anySingle) targetType = anyComplex ? ValueType::COMPLEX_SINGLE : ValueType::SINGLE;
+    else if (anyDouble) targetType = anyComplex ? ValueType::COMPLEX : ValueType::DOUBLE;
+    else targetType = allLogical ? ValueType::LOGICAL : ValueType::DOUBLE;
+
+    Value out = Value::matrix(totalRows, totalCols, targetType, mr);
     if (totalRows == 0u || totalCols == 0u)
         return out;
 
@@ -314,68 +286,13 @@ Value blkdiag(keel::ArrayRef<Value> matrices, keel::Allocator *mr)
             auto colIdx = scratch.alloc_slice<keel::usize>(C);
             keel::iota(rowIdx, rowOff);
             keel::iota(colIdx, colOff);
-            out.indexSet2D(rowIdx.data(), R, colIdx.data(), C, v);
+            Value converted = convertDenseBlkdiagBlock(v, targetType, scratch.allocator());
+            out.indexSet2D(rowIdx.data(), R, colIdx.data(), C, converted);
         }
         rowOff += R;
         colOff += C;
     });
     return out;
-}
-
-// ── pagetranspose / pagectranspose / pagemtimes ──────────────────────────────
-
-Value pagetranspose(const Value &x, keel::Allocator *mr)
-{
-    return pageTransposeAny(x, /*conjugate=*/false, mr);
-}
-
-Value pagectranspose(const Value &x, keel::Allocator *mr)
-{
-    return pageTransposeAny(x, /*conjugate=*/true, mr);
-}
-
-Value pagemtimes(const Value &a, const Value &b, keel::Allocator *mr)
-{
-    return pagemtimes(a, TranspOp::None, b, TranspOp::None, mr);
-}
-
-Value pagemtimes(const Value &x, TranspOp tx, const Value &y, TranspOp ty, keel::Allocator *mr)
-{
-    if (!isFloatType(x.type()) || !isFloatType(y.type()))
-        throw Error("pagemtimes: inputs must be 'single', 'double', or complex",
-                    0, 0, "pagemtimes", "", "numkit:pagemtimes:type");
-    if (x.isComplex() || y.isComplex()) {
-        const bool outSingle = (x.type() == ValueType::COMPLEX_SINGLE || x.type() == ValueType::SINGLE ||
-                                y.type() == ValueType::COMPLEX_SINGLE || y.type() == ValueType::SINGLE);
-        return outSingle ? pagemtimesImpl<keel::c32>(x, tx, y, ty, mr)
-                         : pagemtimesImpl<keel::c64>(x, tx, y, ty, mr);
-    }
-    if (x.type() == ValueType::SINGLE || y.type() == ValueType::SINGLE)
-        return pagemtimesImpl<keel::f32>(x, tx, y, ty, mr);
-    return pagemtimesImpl<keel::f64>(x, tx, y, ty, mr);
-}
-
-Value pagemtimes(const Value &x, const Value &a1, const Value &a2, const Value &a3, keel::Allocator *mr)
-{
-    if (a2.isUnset() && a3.isUnset())
-        return pagemtimes(x, a1, mr);
-    if (!a2.isUnset() && !a3.isUnset()) {
-        auto parseFlag = [](const Value &v) -> TranspOp {
-            if (!v.isText())
-                throw Error("pagemtimes: transpose flag must be a string",
-                            0, 0, "pagemtimes", "", "numkit:pagemtimes:flagType");
-            const keel::String s = v.toString();
-            if (s == "none")       return TranspOp::None;
-            if (s == "transpose")  return TranspOp::Transpose;
-            if (s == "ctranspose") return TranspOp::CTranspose;
-            throw Error(keel::format("pagemtimes: invalid transpose flag '{}' "
-                                     "(expected 'none', 'transpose', or 'ctranspose')", s),
-                        0, 0, "pagemtimes", "", "numkit:pagemtimes:invalidFlag");
-        };
-        return pagemtimes(x, parseFlag(a1), a2, parseFlag(a3), mr);
-    }
-    throw Error("pagemtimes: expected 2 or 4 arguments",
-                0, 0, "pagemtimes", "", "numkit:pagemtimes:nargin");
 }
 
 // ── Test & Gallery Matrices ──────────────────────────────────────────────────
@@ -401,9 +318,9 @@ Value hilb(keel::usize n, keel::Allocator *mr)
     return m;
 }
 
-Value hilb(const Value &n, keel::Allocator *mr)
+Value hilb(const Value &n, const Value &classname, keel::Allocator *mr)
 {
-    return hilb(parseNonNegIntSize(n, "hilb"), mr);
+    return applyFloatClassname(hilb(parseNonNegIntSize(n, "hilb"), mr), classname, "hilb", mr);
 }
 
 Value invhilb(keel::usize n, keel::Allocator *mr)
@@ -414,9 +331,9 @@ Value invhilb(keel::usize n, keel::Allocator *mr)
     return m;
 }
 
-Value invhilb(const Value &n, keel::Allocator *mr)
+Value invhilb(const Value &n, const Value &classname, keel::Allocator *mr)
 {
-    return invhilb(parseNonNegIntSize(n, "invhilb"), mr);
+    return applyFloatClassname(invhilb(parseNonNegIntSize(n, "invhilb"), mr), classname, "invhilb", mr);
 }
 
 Value pascal(keel::usize n, keel::Allocator *mr)
@@ -427,9 +344,47 @@ Value pascal(keel::usize n, keel::Allocator *mr)
     return m;
 }
 
-Value pascal(const Value &n, keel::Allocator *mr)
+Value pascal(const Value &n, const Value &kOrClass, const Value &classname, keel::Allocator *mr)
 {
-    return pascal(parseNonNegIntSize(n, "pascal"), mr);
+    const keel::usize nv = parseNonNegIntSize(n, "pascal");
+    keel::i32 kVal = 0;
+    const Value *clsPtr = &classname;
+    if (!kOrClass.isUnset()) {
+        if (kOrClass.isText()) {
+            if (!classname.isUnset())
+                throw Error("pascal: too many arguments",
+                            0, 0, "pascal", "", "numkit:pascal:tooManyArgs");
+            clsPtr = &kOrClass;
+        } else {
+            const keel::i64 kv = argcheck::expectedInteger(
+                argcheck::expectedReal(kOrClass, 2u, "k", "pascal"), 2u, "k", "pascal");
+            if (kv < 0 || kv > 2)
+                throw Error("pascal: k must be 0, 1, or 2",
+                            0, 0, "pascal", "", "numkit:pascal:badK");
+            kVal = keel::as<keel::i32>(kv);
+        }
+    }
+    if (kVal == 0 || nv == 0u)
+        return applyFloatClassname(pascal(nv, mr), *clsPtr, "pascal", mr);
+
+    auto L = Value::matrix(nv, nv, ValueType::DOUBLE, mr);
+    fillPascalK1ColRec(0u, nv, L.doubleDataMut());
+    if (kVal == 1)
+        return applyFloatClassname(keel::move(L), *clsPtr, "pascal", mr);
+
+    auto P = Value::matrixUninit(nv, nv, ValueType::DOUBLE, mr);
+    const keel::f64 *lp = L.doubleData();
+    keel::f64 *pp = P.doubleDataMut();
+    const keel::f64 sign = (nv % 2u == 0u) ? -1.0 : 1.0;
+    keel::ArenaTemp scratch = keel::get_scratch(mr);
+    keel::Array<keel::usize> idx(nv * nv, scratch.allocator());
+    keel::iota(idx.as_mut_ref(), keel::usize{0});
+    keel::for_each(idx.as_ref(), [&](keel::usize k) {
+        const keel::usize r = k % nv;
+        const keel::usize c = k / nv;
+        pp[r + c * nv] = sign * lp[(nv - 1u - c) + r * nv];
+    });
+    return applyFloatClassname(keel::move(P), *clsPtr, "pascal", mr);
 }
 
 Value wilkinson(keel::usize n, keel::Allocator *mr)
@@ -440,9 +395,9 @@ Value wilkinson(keel::usize n, keel::Allocator *mr)
     return m;
 }
 
-Value wilkinson(const Value &n, keel::Allocator *mr)
+Value wilkinson(const Value &n, const Value &classname, keel::Allocator *mr)
 {
-    return wilkinson(parseNonNegIntSize(n, "wilkinson"), mr);
+    return applyFloatClassname(wilkinson(parseNonNegIntSize(n, "wilkinson"), mr), classname, "wilkinson", mr);
 }
 
 Value hadamard(keel::usize n, keel::Allocator *mr)
@@ -457,9 +412,22 @@ Value hadamard(keel::usize n, keel::Allocator *mr)
     return m;
 }
 
-Value hadamard(const Value &n, keel::Allocator *mr)
+Value hadamard(const Value &n, const Value &classname, keel::Allocator *mr)
 {
-    return hadamard(parseNonNegIntSize(n, "hadamard"), mr);
+    Value m = hadamard(parseNonNegIntSize(n, "hadamard"), mr);
+    if (classname.isUnset()) return m;
+    if (!classname.isText())
+        throw Error("hadamard: classname must be 'double', 'single', 'int8', 'int16', or 'int32'",
+                    0, 0, "hadamard", "", "numkit:hadamard:invalidClass");
+    keel::String cls = classname.toString();
+    cls.to_ascii_lower_in_place();
+    if (cls == "double") return m;
+    if (cls == "single") return numkit::narrowDoubleToSingle(m, mr);
+    if (cls == "int8")   return Value::convertSaturateRound(m, ValueType::INT8, mr);
+    if (cls == "int16")  return Value::convertSaturateRound(m, ValueType::INT16, mr);
+    if (cls == "int32")  return Value::convertSaturateRound(m, ValueType::INT32, mr);
+    throw Error("hadamard: classname must be 'double', 'single', 'int8', 'int16', or 'int32'",
+                0, 0, "hadamard", "", "numkit:hadamard:invalidClass");
 }
 
 Value rosser(keel::Allocator *mr)
@@ -467,6 +435,11 @@ Value rosser(keel::Allocator *mr)
     auto m = Value::matrixUninit(8u, 8u, ValueType::DOUBLE, mr);
     keel::linalg::rosser(mutMatView<keel::f64>(m.doubleDataMut(), 8u, 8u));
     return m;
+}
+
+Value rosser(const Value &classname, keel::Allocator *mr)
+{
+    return applyFloatClassname(rosser(mr), classname, "rosser", mr);
 }
 
 Value toeplitz(const Value &cV, const Value &rV, keel::Allocator *mr)
@@ -484,6 +457,8 @@ Value toeplitz(const Value &cV, const Value &rV, keel::Allocator *mr)
                     0, 0, "toeplitz", "", "numkit:toeplitz:empty");
 
     keel::ArenaTemp scratch = keel::get_scratch(mr);
+    const bool preserveExactType = !anyCplx && !anySingle && (single1 || rV.type() == cV.type()) &&
+        (isIntegerType(cV.type()) || cV.isLogical() || cV.isChar());
     if (anyCplx) {
         auto c = cV.viewComplex(scratch);
         keel::ArrayRef<keel::c64> r{};
@@ -504,7 +479,7 @@ Value toeplitz(const Value &cV, const Value &rV, keel::Allocator *mr)
     }
     auto out = Value::matrixUninit(m, n, ValueType::DOUBLE, mr);
     keel::linalg::toeplitz(c, r, mutMatView<keel::f64>(out.doubleDataMut(), m, n));
-    return out;
+    return preserveExactType ? numkit::cast(out, mtypeName(cV.type()), mr) : out;
 }
 
 Value hankel(const Value &cV, const Value &rV, keel::Allocator *mr)
@@ -522,6 +497,8 @@ Value hankel(const Value &cV, const Value &rV, keel::Allocator *mr)
                     0, 0, "hankel", "", "numkit:hankel:empty");
 
     keel::ArenaTemp scratch = keel::get_scratch(mr);
+    const bool preserveExactType = !anyCplx && !anySingle && (single1 || rV.type() == cV.type()) &&
+        (isIntegerType(cV.type()) || cV.isLogical() || cV.isChar());
     if (anyCplx) {
         auto c = cV.viewComplex(scratch);
         keel::ArrayRef<keel::c64> r = single1 ? keel::ArrayRef<keel::c64>{} : rV.viewComplex(scratch);
@@ -541,34 +518,74 @@ Value hankel(const Value &cV, const Value &rV, keel::Allocator *mr)
     }
     auto out = Value::matrixUninit(m, n, ValueType::DOUBLE, mr);
     keel::linalg::hankel(c, r, mutMatView<keel::f64>(out.doubleDataMut(), m, n));
-    return out;
+    return preserveExactType ? numkit::cast(out, mtypeName(cV.type()), mr) : out;
 }
 
 Value vander(const Value &v, keel::Allocator *mr)
 {
+    const bool wantSingle = detail::isSingleFloat(v);
+    const keel::usize n = v.numel();
+    if (n == 0u) {
+        const ValueType vt = v.isComplex()
+            ? (wantSingle ? ValueType::COMPLEX_SINGLE : ValueType::COMPLEX)
+            : (wantSingle ? ValueType::SINGLE : ValueType::DOUBLE);
+        return Value::matrix(0u, 0u, vt, mr);
+    }
     keel::ArenaTemp scratch = keel::get_scratch(mr);
+    if (v.isComplex()) {
+        const keel::ArrayRef<keel::c64> vv = v.viewComplex(scratch);
+        auto m = Value::matrixUninit(n, n, ValueType::COMPLEX, mr);
+        keel::Array<keel::usize> rIdx(n, scratch.allocator());
+        keel::iota(rIdx.as_mut_ref(), keel::usize{0});
+        fillVanderComplexCols(n - 1u, n, vv.data(), m.complexDataMut(), rIdx.as_ref());
+        return numkit::narrowDoubleToSingleIf(m, wantSingle, mr);
+    }
     const keel::ArrayRef<keel::f64> vv = v.viewDouble(scratch);
-    const keel::usize n = vv.size();
-    if (n == 0u) return Value::matrix(0u, 0u, ValueType::DOUBLE, mr);
     auto m = Value::matrixUninit(n, n, ValueType::DOUBLE, mr);
     keel::linalg::vandermonde(vv, mutMatView<keel::f64>(m.doubleDataMut(), n, n));
-    return m;
+    return numkit::narrowDoubleToSingleIf(m, wantSingle, mr);
 }
 
 Value compan(const Value &p, keel::Allocator *mr)
 {
-    keel::ArenaTemp scratch = keel::get_scratch(mr);
-    const keel::ArrayRef<keel::f64> pv = p.viewDouble(scratch);
-    const keel::usize pn = pv.size();
-    if (pn < 2u) return Value::matrix(0u, 0u, ValueType::DOUBLE, mr);
+    argcheck::require(p, "compan", "p", 1u, argcheck::kNumericLogicalChar);
+    if (!p.isEmpty() && !p.dims().isVector())
+        throw Error("compan: input must be a vector",
+                    0, 0, "compan", "", "numkit:compan:notVector");
+    const bool wantSingle = detail::isSingleFloat(p);
+    const keel::usize pn = p.numel();
+    if (pn < 2u) {
+        const ValueType vt = p.isComplex()
+            ? (wantSingle ? ValueType::COMPLEX_SINGLE : ValueType::COMPLEX)
+            : (wantSingle ? ValueType::SINGLE : ValueType::DOUBLE);
+        return Value::matrix(0u, 0u, vt, mr);
+    }
     const keel::usize n = pn - 1u;
+    keel::ArenaTemp scratch = keel::get_scratch(mr);
+    if (p.isComplex()) {
+        const keel::ArrayRef<keel::c64> pv = p.viewComplex(scratch);
+        if (pv[0].real() == 0.0 && pv[0].imag() == 0.0)
+            throw Error("compan: leading coefficient must be non-zero",
+                        0, 0, "compan", "", "numkit:compan:zeroLead");
+        auto m = Value::matrix(n, n, ValueType::COMPLEX, mr);
+        keel::c64 *mp = m.complexDataMut();
+        keel::Array<keel::usize> idx(n, scratch.allocator());
+        keel::iota(idx.as_mut_ref(), keel::usize{0});
+        keel::for_each(idx.as_ref(), [&](keel::usize j) {
+            mp[j * n] = -pv[j + 1u] / pv[0];
+            if (j + 1u < n)
+                mp[j * n + (j + 1u)] = keel::c64(1.0, 0.0);
+        });
+        return numkit::narrowDoubleToSingleIf(m, wantSingle, mr);
+    }
+    const keel::ArrayRef<keel::f64> pv = p.viewDouble(scratch);
     auto m = Value::matrixUninit(n, n, ValueType::DOUBLE, mr);
     const keel::Error err = keel::linalg::companion(
         pv, mutMatView<keel::f64>(m.doubleDataMut(), n, n));
     if (!err.is_ok())
         throw Error("compan: leading coefficient must be non-zero",
                     0, 0, "compan", "", "numkit:compan:zeroLead");
-    return m;
+    return numkit::narrowDoubleToSingleIf(m, wantSingle, mr);
 }
 
 } // namespace numkit::linalg

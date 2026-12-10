@@ -61,6 +61,7 @@ add_library(numkit_linalg STATIC
     src/qz.cpp
     src/schur_convert.cpp
     src/solvers.cpp
+    src/sparse_graph.cpp
     src/structured_matrices.cpp
     src/svd_sketch.cpp
     src/vector_ops.cpp

@@ -18,6 +18,7 @@
 #include "linalg_internal.hpp"
 #include <numkit/value/argcheck.hpp>
 #include <numkit/value/error.hpp>
+#include <numkit/value/sparse_ops.hpp>
 #include <numkit/value/value.hpp>
 
 namespace numkit::linalg {
@@ -206,16 +207,19 @@ void eigs(const Value &a, keel::ArrayRef<Value> opts,
         sigma = opts[sigmaIdx];
     }
 
+    const Value Ad = a.isSparse() ? SparseValueAccess::toFull(a, mr) : a;
+    const Value Bd = (hasB && opts[0].isSparse()) ? SparseValueAccess::toFull(opts[0], mr) : (hasB ? opts[0] : Value());
+
     if (outs.size() <= 1u) {
         if (!outs.empty()) {
-            outs[0] = hasB ? eigs_gen_values_impl(a, opts[0], k, sigma, mr)
-                           : eigs_values_impl(a, k, sigma, mr);
+            outs[0] = hasB ? eigs_gen_values_impl(Ad, Bd, k, sigma, mr)
+                           : eigs_values_impl(Ad, k, sigma, mr);
         }
         return;
     }
 
-    auto [V, D] = hasB ? eigs_gen_vd_impl(a, opts[0], k, sigma, mr)
-                       : eigs_vd_impl(a, k, sigma, mr);
+    auto [V, D] = hasB ? eigs_gen_vd_impl(Ad, Bd, k, sigma, mr)
+                       : eigs_vd_impl(Ad, k, sigma, mr);
     outs[0] = keel::move(V);
     outs[1] = keel::move(D);
     if (outs.size() >= 3u) outs[2] = Value::scalar(0.0, mr);
@@ -224,20 +228,45 @@ void eigs(const Value &a, keel::ArrayRef<Value> opts,
 void svds(const Value &a, const Value &k_val, const Value &sigma, const Value &opts,
           keel::MutArrayRef<Value> outs, keel::Allocator *mr)
 {
-    (void)sigma;
     (void)opts;
-    argcheck::requireFloat(a, "svds", "A", 1);
-    if (a.dims().ndim() != 2)
+    const Value Ad = a.isSparse() ? SparseValueAccess::toFull(a, mr) : a;
+    argcheck::requireFloat(Ad, "svds", "A", 1);
+    if (Ad.dims().ndim() != 2)
         throw Error("svds: input must be a 2D matrix", 0, 0, "svds", "", "numkit:svds:notMatrix");
     keel::usize k = (!k_val.isUnset() && !k_val.isEmpty())
         ? keel::as<keel::usize>(argcheck::expectedPositiveInteger(
             argcheck::expectedReal(k_val, 2, "k", "svds"), 2, "k", "svds"))
         : 6u;
 
-    const keel::usize m = keel::as<keel::usize>(a.dims().dim(0));
-    const keel::usize n = keel::as<keel::usize>(a.dims().dim(1));
+    bool wantSmallest = false;
+    if (!sigma.isUnset() && !sigma.isEmpty()) {
+        if (sigma.isText()) {
+            keel::String s = sigma.toString();
+            s.to_ascii_lower_in_place();
+            if (s == "largest" || s == "l") {
+                wantSmallest = false;
+            } else if (s == "smallest" || s == "s" || s == "smallestnz") {
+                wantSmallest = true;
+            } else {
+                throw Error(keel::format("svds: unknown sigma option '{}'", s),
+                            0, 0, "svds", "", "numkit:svds:badSigma");
+            }
+        } else if (sigma.isNumeric() && sigma.isScalar() && !sigma.isComplex()) {
+            const keel::f64 sv = sigma.toScalar();
+            if (sv < 0.0 || keel::is_nan(sv))
+                throw Error("svds: sigma must be non-negative",
+                            0, 0, "svds", "", "numkit:svds:badSigma");
+            wantSmallest = (sv == 0.0);
+        } else {
+            throw Error("svds: invalid sigma option",
+                        0, 0, "svds", "", "numkit:svds:badSigma");
+        }
+    }
+
+    const keel::usize m = keel::as<keel::usize>(Ad.dims().dim(0));
+    const keel::usize n = keel::as<keel::usize>(Ad.dims().dim(1));
     const keel::usize min_mn = keel::min(m, n);
-    const bool wantSingle = detail::isSingleFloat(a);
+    const bool wantSingle = detail::isSingleFloat(Ad);
     const ValueType rtype = wantSingle ? ValueType::SINGLE : ValueType::DOUBLE;
 
     if (outs.size() <= 1u) {
@@ -246,10 +275,11 @@ void svds(const Value &a, const Value &k_val, const Value &sigma, const Value &o
             return;
         }
         if (k > min_mn) k = min_mn;
-        Value Aw = numkit::widenSingleToDouble(a, mr);
+        Value Aw = numkit::widenSingleToDouble(Ad, mr);
         Value sv = detail::svd_values(Aw, mr);
+        const keel::usize offset = wantSmallest ? (min_mn - k) : 0u;
         Value out = Value::matrix(k, 1, ValueType::DOUBLE, mr);
-        keel::copy(sv.doubleData(), sv.doubleData() + k, out.doubleDataMut());
+        keel::copy(sv.doubleData() + offset, sv.doubleData() + offset + k, out.doubleDataMut());
         if (!outs.empty()) outs[0] = numkit::narrowDoubleToSingleIf(out, wantSingle, mr);
         return;
     }
@@ -258,21 +288,28 @@ void svds(const Value &a, const Value &k_val, const Value &sigma, const Value &o
         outs[0] = Value::matrix(m, 0, rtype, mr);
         outs[1] = Value::matrix(0, 0, rtype, mr);
         if (outs.size() >= 3u) outs[2] = Value::matrix(n, 0, rtype, mr);
+        if (outs.size() >= 4u) outs[3] = Value::scalar(0.0, mr);
         return;
     }
     if (k > min_mn) k = min_mn;
 
-    Value Aw = numkit::widenSingleToDouble(a, mr);
+    Value Aw = numkit::widenSingleToDouble(Ad, mr);
     auto [U, S, V] = detail::svd_decompose(Aw, mr);
+    const keel::usize offset = wantSmallest ? (min_mn - k) : 0u;
 
-    Value Uk = U.sliceCols(0u, k, mr);
-    Value Sk = S.sliceBlock(k, k, mr);
-    Value Vk = V.sliceCols(0u, k, mr);
+    keel::ArenaTemp scratch = keel::get_scratch(mr);
+    const Value sDiag = S.diagCol(scratch.allocator());
+    Value Uk = U.sliceCols(offset, k, mr);
+    Value Sk = Value::fromDiag(keel::ArrayRef<keel::f64>(sDiag.doubleData() + offset, k),
+                               k, k, ValueType::DOUBLE, mr);
+    Value Vk = V.sliceCols(offset, k, mr);
 
     outs[0] = numkit::narrowDoubleToSingleIf(numkit::narrowComplexIfReal(Uk, mr), wantSingle, mr);
     outs[1] = numkit::narrowDoubleToSingleIf(numkit::narrowComplexIfReal(Sk, mr), wantSingle, mr);
     if (outs.size() >= 3u)
         outs[2] = numkit::narrowDoubleToSingleIf(numkit::narrowComplexIfReal(Vk, mr), wantSingle, mr);
+    if (outs.size() >= 4u)
+        outs[3] = Value::scalar(0.0, mr);
 }
 
 } // namespace numkit::linalg

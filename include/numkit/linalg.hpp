@@ -130,11 +130,33 @@ NUMKIT_LINALG_API void install(PluginContext &ctx);
 /// @return    Scalar reciprocal condition estimate in `[0, Inf]`.
 [[nodiscard]] NUMKIT_LINALG_API Value rcond(const Value &a, keel::Allocator *mr = nullptr);
 
-/// @brief 1-norm condition number estimate (`condest(a)`).
+/// @brief 1-norm condition number estimate (`[c, v] = condest(a[, t])`).
+/// @param a     Square floating-point 2-D matrix (dense or sparse).
+/// @param t     Optional positive integer number of block columns.
+/// @param outs  Output slice (`[c]` or `[c, v]`).
+/// @param mr    Memory resource for output allocation (`nullptr` for process default).
+NUMKIT_LINALG_API void condest(const Value &a, const Value &t, keel::MutArrayRef<Value> outs, keel::Allocator *mr = nullptr);
+
+/// @overload
 /// @param a   Square floating-point 2-D matrix.
-/// @param mr  Memory resource for output allocation (`nullptr` for process default).
+/// @param t   Optional positive integer parameter.
+/// @param mr  Memory resource (`nullptr` for default).
 /// @return    Scalar 1-norm condition estimate.
-[[nodiscard]] NUMKIT_LINALG_API Value condest(const Value &a, keel::Allocator *mr = nullptr);
+[[nodiscard]] inline Value condest(const Value &a, const Value &t = Value(), keel::Allocator *mr = nullptr) {
+    Value c; condest(a, t, keel::MutArrayRef<Value>(&c, 1u), mr); return c;
+}
+
+/// @brief Typed multi-output @ref condest returning `[c, v]`.
+/// @tparam N  Output arity (`2`).
+/// @param a   Square floating-point 2-D matrix.
+/// @param t   Optional positive integer parameter.
+/// @param mr  Memory resource (`nullptr` for default).
+/// @return    Structured tuple `(c, v)`.
+template <keel::usize N>
+requires (N == 2u)
+[[nodiscard]] inline ValueOut<N> condest(const Value &a, const Value &t = Value(), keel::Allocator *mr = nullptr) {
+    Value buf[N]; condest(a, t, keel::MutArrayRef<Value>(buf, N), mr); return moveValueOut<N>(buf);
+}
 
 /// @brief Eigenvalue condition numbers and optional eigendecomposition (`[V, D, s] = condeig(a)`).
 /// @param a     Square floating-point 2-D matrix.
@@ -253,41 +275,67 @@ requires (N >= 2u && N <= 3u)
     Value buf[N]; qr(a, opt1, opt2, keel::MutArrayRef<Value>(buf, N), mr); return moveValueOut<N>(buf);
 }
 
-/// @brief Singular value decomposition (`[U, S, V] = svd(a[, opt])`).
+/// @brief Singular value decomposition (`[U, S, V] = svd(a[, opt1[, opt2]])`).
 /// @param a     2-D floating-point matrix.
-/// @param opt   Optional `"econ"` or `0` economy selector.
+/// @param opt1  Optional `"econ"`, `0`, `"vector"`, or `"matrix"` selector.
+/// @param opt2  Optional second selector (`"vector"`, `"matrix"`, `"econ"`, or `0`).
 /// @param outs  Output slice (`[s]`, `[U, S]`, or `[U, S, V]`).
 /// @param mr    Memory resource for output allocation (`nullptr` for process default).
-NUMKIT_LINALG_API void svd(const Value &a, const Value &opt, keel::MutArrayRef<Value> outs, keel::Allocator *mr = nullptr);
+NUMKIT_LINALG_API void svd(const Value &a, const Value &opt1, const Value &opt2, keel::MutArrayRef<Value> outs, keel::Allocator *mr = nullptr);
 
 /// @overload
-/// @param a    2-D floating-point matrix.
-/// @param opt  Optional `"econ"` or `0`.
-/// @param mr   Memory resource for output allocation (`nullptr` for process default).
-/// @return     Column vector of singular values in descending order.
-[[nodiscard]] inline Value svd(const Value &a, const Value &opt = Value(), keel::Allocator *mr = nullptr) {
-    Value out; svd(a, opt, keel::MutArrayRef<Value>(&out, 1u), mr); return out;
+/// @param a     2-D floating-point matrix.
+/// @param opt1  Optional `"econ"`, `0`, or `"vector"`.
+/// @param opt2  Optional second selector.
+/// @param mr    Memory resource for output allocation (`nullptr` for process default).
+/// @return      Column vector of singular values in descending order.
+[[nodiscard]] inline Value svd(const Value &a, const Value &opt1 = Value(), const Value &opt2 = Value(), keel::Allocator *mr = nullptr) {
+    Value out; svd(a, opt1, opt2, keel::MutArrayRef<Value>(&out, 1u), mr); return out;
 }
 
 /// @brief Typed multi-output @ref svd returning `[U, S]` or `[U, S, V]`.
-/// @tparam N   Output arity in `[2, 3]`.
-/// @param a    2-D floating-point matrix.
-/// @param opt  Optional `"econ"` or `0` selector.
-/// @param mr   Memory resource for output allocation (`nullptr` for process default).
-/// @return     Structured tuple `(U, S)` or `(U, S, V)`.
+/// @tparam N    Output arity in `[2, 3]`.
+/// @param a     2-D floating-point matrix.
+/// @param opt1  Optional `"econ"`, `0`, or `"vector"` selector.
+/// @param opt2  Optional second selector.
+/// @param mr    Memory resource for output allocation (`nullptr` for process default).
+/// @return      Structured tuple `(U, S)` or `(U, S, V)`.
 template <keel::usize N>
 requires (N >= 2u && N <= 3u)
-[[nodiscard]] inline ValueOut<N> svd(const Value &a, const Value &opt = Value(), keel::Allocator *mr = nullptr) {
-    Value buf[N]; svd(a, opt, keel::MutArrayRef<Value>(buf, N), mr); return moveValueOut<N>(buf);
+[[nodiscard]] inline ValueOut<N> svd(const Value &a, const Value &opt1 = Value(), const Value &opt2 = Value(), keel::Allocator *mr = nullptr) {
+    Value buf[N]; svd(a, opt1, opt2, keel::MutArrayRef<Value>(buf, N), mr); return moveValueOut<N>(buf);
 }
 
-/// @brief Rank-1 Cholesky update or downdate (`cholupdate(r, x[, sign])`).
+/// @brief Rank-1 Cholesky update or downdate (`[R1, p] = cholupdate(r, x[, sign])`).
 /// @param r     Upper-triangular Cholesky factor.
 /// @param x     Update vector matching dimension of \p r.
 /// @param sign  Optional `'+'` (default) or `'-'` (or +/- numeric scalar).
+/// @param outs  Output slice (`[R1]` or `[R1, p]`).
 /// @param mr    Memory resource for output allocation (`nullptr` for process default).
+NUMKIT_LINALG_API void cholupdate(const Value &r, const Value &x, const Value &sign, keel::MutArrayRef<Value> outs, keel::Allocator *mr = nullptr);
+
+/// @overload
+/// @param r     Upper-triangular Cholesky factor.
+/// @param x     Update vector matching dimension of \p r.
+/// @param sign  Optional `'+'` (default) or `'-'` (or +/- numeric scalar).
+/// @param mr    Memory resource (`nullptr` for default).
 /// @return      Updated upper-triangular Cholesky factor.
-[[nodiscard]] NUMKIT_LINALG_API Value cholupdate(const Value &r, const Value &x, const Value &sign = Value(), keel::Allocator *mr = nullptr);
+[[nodiscard]] inline Value cholupdate(const Value &r, const Value &x, const Value &sign = Value(), keel::Allocator *mr = nullptr) {
+    Value out; cholupdate(r, x, sign, keel::MutArrayRef<Value>(&out, 1u), mr); return out;
+}
+
+/// @brief Typed multi-output @ref cholupdate returning `[R1, p]`.
+/// @tparam N    Output arity (`2`).
+/// @param r     Upper-triangular Cholesky factor.
+/// @param x     Update vector.
+/// @param sign  Optional `'+'` or `'-'`.
+/// @param mr    Memory resource (`nullptr` for default).
+/// @return      Structured tuple `(R1, p)`.
+template <keel::usize N>
+requires (N == 2u)
+[[nodiscard]] inline ValueOut<N> cholupdate(const Value &r, const Value &x, const Value &sign = Value(), keel::Allocator *mr = nullptr) {
+    Value buf[N]; cholupdate(r, x, sign, keel::MutArrayRef<Value>(buf, N), mr); return moveValueOut<N>(buf);
+}
 
 /// @brief Rank-1 QR update (`[Q1, R1] = qrupdate(q, r, u, v)`).
 /// @param q     Orthogonal factor (`m x m`).
@@ -394,11 +442,11 @@ requires (N == 2u)
     Value buf[N]; qrdelete(q, r, j, orient, keel::MutArrayRef<Value>(buf, N), mr); return moveValueOut<N>(buf);
 }
 
-/// @brief Generalized Schur (QZ) decomposition (`[AA, BB, Q, Z] = qz(a, b[, flag])`).
+/// @brief Generalized Schur (QZ) decomposition (`[AA, BB, Q, Z, V, W] = qz(a, b[, flag])`).
 /// @param a     First square matrix.
 /// @param b     Second square matrix of same size.
 /// @param flag  Optional form selector (`"complex"` or `"real"`).
-/// @param outs  Output slice (`[AA]`, `[AA, BB]`, `[AA, BB, Q]`, or `[AA, BB, Q, Z]`).
+/// @param outs  Output slice (`[AA]`, `[AA, BB]`, ..., `[AA, BB, Q, Z, V, W]`).
 /// @param mr    Memory resource (`nullptr` for default).
 NUMKIT_LINALG_API void qz(const Value &a, const Value &b, const Value &flag, keel::MutArrayRef<Value> outs, keel::Allocator *mr = nullptr);
 
@@ -412,15 +460,15 @@ NUMKIT_LINALG_API void qz(const Value &a, const Value &b, const Value &flag, kee
     Value out; qz(a, b, flag, keel::MutArrayRef<Value>(&out, 1u), mr); return out;
 }
 
-/// @brief Typed multi-output @ref qz returning up to 4 QZ factors.
-/// @tparam N    Output arity in `[2, 4]`.
+/// @brief Typed multi-output @ref qz returning up to 6 QZ factors.
+/// @tparam N    Output arity in `[2, 6]`.
 /// @param a     First square matrix.
 /// @param b     Second square matrix.
 /// @param flag  Optional form selector.
 /// @param mr    Memory resource (`nullptr` for default).
-/// @return      Structured tuple `(AA, BB[, Q[, Z]])`.
+/// @return      Structured tuple `(AA, BB[, Q[, Z[, V[, W]]]])`.
 template <keel::usize N>
-requires (N >= 2u && N <= 4u)
+requires (N >= 2u && N <= 6u)
 [[nodiscard]] inline ValueOut<N> qz(const Value &a, const Value &b, const Value &flag = Value(), keel::Allocator *mr = nullptr) {
     Value buf[N]; qz(a, b, flag, keel::MutArrayRef<Value>(buf, N), mr); return moveValueOut<N>(buf);
 }
@@ -572,16 +620,16 @@ NUMKIT_LINALG_API void svds(const Value &a, const Value &k, const Value &sigma, 
     Value out; svds(a, k, sigma, opts, keel::MutArrayRef<Value>(&out, 1u), mr); return out;
 }
 
-/// @brief Typed multi-output @ref svds returning `[U, S]` or `[U, S, V]`.
-/// @tparam N     Output arity in `[2, 3]`.
+/// @brief Typed multi-output @ref svds returning `[U, S[, V[, flag]]]`.
+/// @tparam N     Output arity in `[2, 4]`.
 /// @param a      2-D matrix.
 /// @param k      Optional count.
 /// @param sigma  Optional target location.
 /// @param opts   Optional options struct.
 /// @param mr     Memory resource (`nullptr` for default).
-/// @return       Structured tuple `(U, S[, V])`.
+/// @return       Structured tuple `(U, S[, V[, flag]])`.
 template <keel::usize N>
-requires (N >= 2u && N <= 3u)
+requires (N >= 2u && N <= 4u)
 [[nodiscard]] inline ValueOut<N> svds(const Value &a, const Value &k = Value(), const Value &sigma = Value(), const Value &opts = Value(), keel::Allocator *mr = nullptr) {
     Value buf[N]; svds(a, k, sigma, opts, keel::MutArrayRef<Value>(buf, N), mr); return moveValueOut<N>(buf);
 }
@@ -739,22 +787,24 @@ requires (N >= 2u && N <= 3u)
 
 // ── Eigenvalues, Hessenberg, Schur, Sylvester & Companion ────────────────────
 
-/// @brief Standard and generalized eigenvalues and eigenvectors (`[V, D, W] = eig(a[, opt1[, opt2]])`).
+/// @brief Standard and generalized eigenvalues and eigenvectors (`[V, D, W] = eig(a[, opt1[, opt2[, opt3]]])`).
 /// @param a     Square floating-point matrix.
 /// @param opt1  Optional second matrix `B` or option `"matrix"` / `"vector"` / `"nobalance"` / `"chol"` / `"qz"`.
 /// @param opt2  Optional option string when `opt1` is matrix `B`.
+/// @param opt3  Optional output form flag (`"vector"` or `"matrix"`).
 /// @param outs  Output slice (`[d]`, `[V, D]`, or `[V, D, W]`).
 /// @param mr    Memory resource (`nullptr` for default).
-NUMKIT_LINALG_API void eig(const Value &a, const Value &opt1, const Value &opt2, keel::MutArrayRef<Value> outs, keel::Allocator *mr = nullptr);
+NUMKIT_LINALG_API void eig(const Value &a, const Value &opt1, const Value &opt2, const Value &opt3, keel::MutArrayRef<Value> outs, keel::Allocator *mr = nullptr);
 
 /// @overload
 /// @param a     Square matrix.
 /// @param opt1  Optional matrix `B` or option flag.
 /// @param opt2  Optional option flag.
+/// @param opt3  Optional output form flag.
 /// @param mr    Memory resource (`nullptr` for default).
 /// @return      Eigenvalue vector or diagonal matrix (`"matrix"`).
-[[nodiscard]] inline Value eig(const Value &a, const Value &opt1 = Value(), const Value &opt2 = Value(), keel::Allocator *mr = nullptr) {
-    Value out; eig(a, opt1, opt2, keel::MutArrayRef<Value>(&out, 1u), mr); return out;
+[[nodiscard]] inline Value eig(const Value &a, const Value &opt1 = Value(), const Value &opt2 = Value(), const Value &opt3 = Value(), keel::Allocator *mr = nullptr) {
+    Value out; eig(a, opt1, opt2, opt3, keel::MutArrayRef<Value>(&out, 1u), mr); return out;
 }
 
 /// @brief Typed multi-output @ref eig returning `[V, D]` or `[V, D, W]`.
@@ -762,12 +812,13 @@ NUMKIT_LINALG_API void eig(const Value &a, const Value &opt1, const Value &opt2,
 /// @param a     Square matrix.
 /// @param opt1  Optional matrix `B` or option flag.
 /// @param opt2  Optional option flag.
+/// @param opt3  Optional output form flag.
 /// @param mr    Memory resource (`nullptr` for default).
 /// @return      Structured tuple `(V, D[, W])`.
 template <keel::usize N>
 requires (N >= 2u && N <= 3u)
-[[nodiscard]] inline ValueOut<N> eig(const Value &a, const Value &opt1 = Value(), const Value &opt2 = Value(), keel::Allocator *mr = nullptr) {
-    Value buf[N]; eig(a, opt1, opt2, keel::MutArrayRef<Value>(buf, N), mr); return moveValueOut<N>(buf);
+[[nodiscard]] inline ValueOut<N> eig(const Value &a, const Value &opt1 = Value(), const Value &opt2 = Value(), const Value &opt3 = Value(), keel::Allocator *mr = nullptr) {
+    Value buf[N]; eig(a, opt1, opt2, opt3, keel::MutArrayRef<Value>(buf, N), mr); return moveValueOut<N>(buf);
 }
 
 /// @brief Upper Hessenberg reduction (`[P, H] = hess(a)`).
@@ -924,24 +975,25 @@ NUMKIT_LINALG_API void polyeig(const Value &a0, const Value &a1, keel::ArrayRef<
     Value out; polyeig(a0, a1, higher_coeffs, keel::MutArrayRef<Value>(&out, 1u), mr); return out;
 }
 
-/// @brief Typed multi-output @ref polyeig returning `[X, e]`.
-/// @tparam N             Output arity (`2`).
+/// @brief Typed multi-output @ref polyeig returning `[X, e[, s]]`.
+/// @tparam N             Output arity in `[2, 3]`.
 /// @param a0             Constant coefficient matrix.
 /// @param a1             Linear coefficient matrix.
 /// @param higher_coeffs  Higher-degree coefficient matrices.
 /// @param mr             Memory resource (`nullptr` for default).
-/// @return               Structured tuple `(X, e)`.
+/// @return               Structured tuple `(X, e[, s])`.
 template <keel::usize N>
-requires (N == 2u)
+requires (N >= 2u && N <= 3u)
 [[nodiscard]] inline ValueOut<N> polyeig(const Value &a0, const Value &a1, keel::ArrayRef<Value> higher_coeffs = {}, keel::Allocator *mr = nullptr) {
     Value buf[N]; polyeig(a0, a1, higher_coeffs, keel::MutArrayRef<Value>(buf, N), mr); return moveValueOut<N>(buf);
 }
 
-/// @brief Eigenvalues ordered along a Schur factor diagonal (`ordeig(t)`).
+/// @brief Eigenvalues ordered along a Schur or QZ factor diagonal (`ordeig(t[, b])`).
 /// @param t   Quasi-triangular Schur factor.
+/// @param b   Optional upper-triangular companion QZ factor.
 /// @param mr  Memory resource (`nullptr` for default).
 /// @return    Eigenvalues preserving diagonal block ordering.
-[[nodiscard]] NUMKIT_LINALG_API Value ordeig(const Value &t, keel::Allocator *mr = nullptr);
+[[nodiscard]] NUMKIT_LINALG_API Value ordeig(const Value &t, const Value &b = Value(), keel::Allocator *mr = nullptr);
 
 /// @brief Characteristic polynomial coefficients of a square matrix (`det(lambda*I - a)`).
 /// @param a   Square floating-point matrix.
@@ -957,17 +1009,55 @@ requires (N == 2u)
 /// @return    Matrix exponential `exp(a)`.
 [[nodiscard]] NUMKIT_LINALG_API Value expm(const Value &a, keel::Allocator *mr = nullptr);
 
-/// @brief Principal matrix logarithm (`logm(a)`).
+/// @brief Principal matrix logarithm (`[L, exitflag] = logm(a)`).
+/// @param a     Square floating-point matrix.
+/// @param outs  Output slice (`[L]` or `[L, exitflag]`).
+/// @param mr    Memory resource (`nullptr` for default).
+NUMKIT_LINALG_API void logm(const Value &a, keel::MutArrayRef<Value> outs, keel::Allocator *mr = nullptr);
+
+/// @overload
 /// @param a   Square floating-point matrix.
 /// @param mr  Memory resource (`nullptr` for default).
 /// @return    Matrix logarithm `log(a)`.
-[[nodiscard]] NUMKIT_LINALG_API Value logm(const Value &a, keel::Allocator *mr = nullptr);
+[[nodiscard]] inline Value logm(const Value &a, keel::Allocator *mr = nullptr) {
+    Value out; logm(a, keel::MutArrayRef<Value>(&out, 1u), mr); return out;
+}
 
-/// @brief Principal matrix square root (`sqrtm(a)`).
+/// @brief Typed multi-output @ref logm returning `[L, exitflag]`.
+/// @tparam N  Output arity (`2`).
+/// @param a   Square floating-point matrix.
+/// @param mr  Memory resource (`nullptr` for default).
+/// @return    Structured tuple `(L, exitflag)`.
+template <keel::usize N>
+requires (N == 2u)
+[[nodiscard]] inline ValueOut<N> logm(const Value &a, keel::Allocator *mr = nullptr) {
+    Value buf[N]; logm(a, keel::MutArrayRef<Value>(buf, N), mr); return moveValueOut<N>(buf);
+}
+
+/// @brief Principal matrix square root (`[X, resnorm, condest] = sqrtm(a)`).
+/// @param a     Square floating-point matrix.
+/// @param outs  Output slice (`[X]`, `[X, resnorm]`, or `[X, alpha, condest]`).
+/// @param mr    Memory resource (`nullptr` for default).
+NUMKIT_LINALG_API void sqrtm(const Value &a, keel::MutArrayRef<Value> outs, keel::Allocator *mr = nullptr);
+
+/// @overload
 /// @param a   Square floating-point matrix.
 /// @param mr  Memory resource (`nullptr` for default).
 /// @return    Principal square root satisfying `X * X = a`.
-[[nodiscard]] NUMKIT_LINALG_API Value sqrtm(const Value &a, keel::Allocator *mr = nullptr);
+[[nodiscard]] inline Value sqrtm(const Value &a, keel::Allocator *mr = nullptr) {
+    Value out; sqrtm(a, keel::MutArrayRef<Value>(&out, 1u), mr); return out;
+}
+
+/// @brief Typed multi-output @ref sqrtm returning `[X, resnorm[, condest]]`.
+/// @tparam N  Output arity in `[2, 3]`.
+/// @param a   Square floating-point matrix.
+/// @param mr  Memory resource (`nullptr` for default).
+/// @return    Structured tuple `(X, ...)` of length `N`.
+template <keel::usize N>
+requires (N >= 2u && N <= 3u)
+[[nodiscard]] inline ValueOut<N> sqrtm(const Value &a, keel::Allocator *mr = nullptr) {
+    Value buf[N]; sqrtm(a, keel::MutArrayRef<Value>(buf, N), mr); return moveValueOut<N>(buf);
+}
 
 /// @brief Action of matrix exponential on a vector (`expm(t * a) * v`).
 /// @param t   Scalar time step.
@@ -991,6 +1081,27 @@ requires (N == 2u)
 /// @param mr   Memory resource (`nullptr` for default).
 /// @return     Matrix function evaluation `fn(a)`.
 [[nodiscard]] NUMKIT_LINALG_API Value funm(const Value &a, const Value &fn, PluginContext *ctx = nullptr, keel::Allocator *mr = nullptr);
+
+/// @brief Multi-output matrix function evaluation (`[F, exitflag] = funm(a, fn)`).
+/// @param a     Square floating-point matrix.
+/// @param fn    Function name text scalar or function handle.
+/// @param ctx   Active plugin context (`nullptr` for builtin names).
+/// @param outs  Output slice (`[F]` or `[F, exitflag]`).
+/// @param mr    Memory resource (`nullptr` for default).
+NUMKIT_LINALG_API void funm(const Value &a, const Value &fn, PluginContext *ctx, keel::MutArrayRef<Value> outs, keel::Allocator *mr = nullptr);
+
+/// @brief Typed multi-output @ref funm returning `[F, exitflag]`.
+/// @tparam N    Output arity (`2`).
+/// @param a     Square floating-point matrix.
+/// @param fn    Function name text scalar or function handle.
+/// @param ctx   Active plugin context (`nullptr` for builtin names).
+/// @param mr    Memory resource (`nullptr` for default).
+/// @return      Structured tuple `(F, exitflag)`.
+template <keel::usize N>
+requires (N == 2u)
+[[nodiscard]] inline ValueOut<N> funm(const Value &a, const Value &fn, PluginContext *ctx = nullptr, keel::Allocator *mr = nullptr) {
+    Value buf[N]; funm(a, fn, ctx, keel::MutArrayRef<Value>(buf, N), mr); return moveValueOut<N>(buf);
+}
 
 // ── Matrix Structure Predicates ──────────────────────────────────────────────
 
@@ -1064,13 +1175,36 @@ requires (N == 2u)
 
 // ── Linear System & Least-Squares Solvers ────────────────────────────────────
 
-/// @brief Solve linear system `a * X = b` (`linsolve(a, b[, opts])`).
+/// @brief Solve linear system `a * X = b` (`[X, R] = linsolve(a, b[, opts])`).
+/// @param a     Coefficient 2-D matrix (`m x n`).
+/// @param b     Right-hand side matrix (`m x nrhs`).
+/// @param opts  Optional structure flags (`LT`, `UT`, `SYM`, `POSDEF`, `RECT`, `TRANSA`, `UHESS`).
+/// @param outs  Output slice (`[X]` or `[X, R]`).
+/// @param mr    Memory resource (`nullptr` for default).
+NUMKIT_LINALG_API void linsolve(const Value &a, const Value &b, const Value &opts, keel::MutArrayRef<Value> outs, keel::Allocator *mr = nullptr);
+
+/// @overload
 /// @param a     Coefficient 2-D matrix (`m x n`).
 /// @param b     Right-hand side matrix (`m x nrhs`).
 /// @param opts  Optional structure flags (`LT`, `UT`, `SYM`, `POSDEF`, `RECT`, `TRANSA`, `UHESS`).
 /// @param mr    Memory resource (`nullptr` for default).
 /// @return      Solution matrix `X` (`n x nrhs`).
-[[nodiscard]] NUMKIT_LINALG_API Value linsolve(const Value &a, const Value &b, const Value &opts = Value(), keel::Allocator *mr = nullptr);
+[[nodiscard]] inline Value linsolve(const Value &a, const Value &b, const Value &opts = Value(), keel::Allocator *mr = nullptr) {
+    Value out; linsolve(a, b, opts, keel::MutArrayRef<Value>(&out, 1u), mr); return out;
+}
+
+/// @brief Typed multi-output @ref linsolve returning `[X, R]`.
+/// @tparam N    Output arity (`2`).
+/// @param a     Coefficient 2-D matrix.
+/// @param b     Right-hand side matrix.
+/// @param opts  Optional structure flags.
+/// @param mr    Memory resource (`nullptr` for default).
+/// @return      Structured tuple `(X, R)`.
+template <keel::usize N>
+requires (N == 2u)
+[[nodiscard]] inline ValueOut<N> linsolve(const Value &a, const Value &b, const Value &opts = Value(), keel::Allocator *mr = nullptr) {
+    Value buf[N]; linsolve(a, b, opts, keel::MutArrayRef<Value>(buf, N), mr); return moveValueOut<N>(buf);
+}
 
 /// @brief Minimum-norm least-squares solution (`lsqminnorm(a, b[, tol])`).
 /// @param a    Coefficient 2-D matrix.
@@ -1449,10 +1583,11 @@ enum class TranspOp {
 [[nodiscard]] NUMKIT_LINALG_API Value hilb(keel::usize n, keel::Allocator *mr = nullptr);
 
 /// @overload
-/// @param n   Scalar non-negative integer order.
-/// @param mr  Memory resource (`nullptr` for default).
-/// @return    `n x n` Hilbert matrix.
-[[nodiscard]] NUMKIT_LINALG_API Value hilb(const Value &n, keel::Allocator *mr = nullptr);
+/// @param n          Scalar non-negative integer order.
+/// @param classname  Optional output class name (`"double"` or `"single"`).
+/// @param mr         Memory resource (`nullptr` for default).
+/// @return           `n x n` Hilbert matrix.
+[[nodiscard]] NUMKIT_LINALG_API Value hilb(const Value &n, const Value &classname = Value(), keel::Allocator *mr = nullptr);
 
 /// @brief Exact inverse Hilbert matrix (`invhilb(n)`).
 /// @param n   Non-negative integer order.
@@ -1461,10 +1596,11 @@ enum class TranspOp {
 [[nodiscard]] NUMKIT_LINALG_API Value invhilb(keel::usize n, keel::Allocator *mr = nullptr);
 
 /// @overload
-/// @param n   Scalar non-negative integer order.
-/// @param mr  Memory resource (`nullptr` for default).
-/// @return    `n x n` inverse Hilbert matrix.
-[[nodiscard]] NUMKIT_LINALG_API Value invhilb(const Value &n, keel::Allocator *mr = nullptr);
+/// @param n          Scalar non-negative integer order.
+/// @param classname  Optional output class name (`"double"` or `"single"`).
+/// @param mr         Memory resource (`nullptr` for default).
+/// @return           `n x n` inverse Hilbert matrix.
+[[nodiscard]] NUMKIT_LINALG_API Value invhilb(const Value &n, const Value &classname = Value(), keel::Allocator *mr = nullptr);
 
 /// @brief Symmetric Pascal matrix (`pascal(n)`).
 /// @param n   Non-negative integer order.
@@ -1473,10 +1609,12 @@ enum class TranspOp {
 [[nodiscard]] NUMKIT_LINALG_API Value pascal(keel::usize n, keel::Allocator *mr = nullptr);
 
 /// @overload
-/// @param n   Scalar non-negative integer order.
-/// @param mr  Memory resource (`nullptr` for default).
-/// @return    `n x n` symmetric Pascal matrix.
-[[nodiscard]] NUMKIT_LINALG_API Value pascal(const Value &n, keel::Allocator *mr = nullptr);
+/// @param n          Scalar non-negative integer order.
+/// @param kOrClass   Optional form selector (`0`, `1`, `2`) or class name (`"double"`/`"single"`).
+/// @param classname  Optional output class name when \p kOrClass is `k`.
+/// @param mr         Memory resource (`nullptr` for default).
+/// @return           `n x n` Pascal matrix.
+[[nodiscard]] NUMKIT_LINALG_API Value pascal(const Value &n, const Value &kOrClass = Value(), const Value &classname = Value(), keel::Allocator *mr = nullptr);
 
 /// @brief Toeplitz matrix from first column and optional first row (`toeplitz(c[, r])`).
 /// @param c   First column vector.
@@ -1498,15 +1636,22 @@ enum class TranspOp {
 [[nodiscard]] NUMKIT_LINALG_API Value wilkinson(keel::usize n, keel::Allocator *mr = nullptr);
 
 /// @overload
-/// @param n   Scalar non-negative integer order.
-/// @param mr  Memory resource (`nullptr` for default).
-/// @return    `n x n` Wilkinson matrix.
-[[nodiscard]] NUMKIT_LINALG_API Value wilkinson(const Value &n, keel::Allocator *mr = nullptr);
+/// @param n          Scalar non-negative integer order.
+/// @param classname  Optional output class name (`"double"` or `"single"`).
+/// @param mr         Memory resource (`nullptr` for default).
+/// @return           `n x n` Wilkinson matrix.
+[[nodiscard]] NUMKIT_LINALG_API Value wilkinson(const Value &n, const Value &classname = Value(), keel::Allocator *mr = nullptr);
 
 /// @brief Classic 8x8 Rosser symmetric eigenvalue test matrix (`rosser()`).
 /// @param mr  Memory resource (`nullptr` for default).
 /// @return    8x8 Rosser matrix.
 [[nodiscard]] NUMKIT_LINALG_API Value rosser(keel::Allocator *mr = nullptr);
+
+/// @overload
+/// @param classname  Output class name (`"double"` or `"single"`).
+/// @param mr         Memory resource (`nullptr` for default).
+/// @return           8x8 Rosser matrix.
+[[nodiscard]] NUMKIT_LINALG_API Value rosser(const Value &classname, keel::Allocator *mr = nullptr);
 
 /// @brief Hadamard matrix of order `n` (`hadamard(n)`).
 /// @param n   Non-negative integer order (`0`, `1`, or `2^k * {1, 12, 20}`).
@@ -1515,10 +1660,11 @@ enum class TranspOp {
 [[nodiscard]] NUMKIT_LINALG_API Value hadamard(keel::usize n, keel::Allocator *mr = nullptr);
 
 /// @overload
-/// @param n   Scalar non-negative integer order.
-/// @param mr  Memory resource (`nullptr` for default).
-/// @return    `n x n` Hadamard matrix.
-[[nodiscard]] NUMKIT_LINALG_API Value hadamard(const Value &n, keel::Allocator *mr = nullptr);
+/// @param n          Scalar non-negative integer order.
+/// @param classname  Optional output class name (`"double"`, `"single"`, `"int8"`, `"int16"`, `"int32"`).
+/// @param mr         Memory resource (`nullptr` for default).
+/// @return           `n x n` Hadamard matrix.
+[[nodiscard]] NUMKIT_LINALG_API Value hadamard(const Value &n, const Value &classname = Value(), keel::Allocator *mr = nullptr);
 
 /// @brief Hankel matrix from first column and optional last row (`hankel(c[, r])`).
 /// @param c   First column vector.
@@ -1532,6 +1678,187 @@ enum class TranspOp {
 /// @param mr  Memory resource (`nullptr` for default).
 /// @return    `(length(p) - 1) x (length(p) - 1)` companion matrix.
 [[nodiscard]] NUMKIT_LINALG_API Value compan(const Value &p, keel::Allocator *mr = nullptr);
+
+/// @brief Approximate minimum degree permutation (`amd(A[, opts])`).
+/// @param a     Square sparse or dense matrix.
+/// @param opts  Optional options struct.
+/// @param mr    Memory resource (`nullptr` for default).
+/// @return      `1 x n` 1-based fill-reducing permutation vector.
+[[nodiscard]] NUMKIT_LINALG_API Value amd(const Value &a, const Value &opts = Value(), keel::Allocator *mr = nullptr);
+
+/// @brief Symmetric approximate minimum degree permutation (`[p, stats] = symamd(A[, knobs])`).
+/// @param a      Square matrix.
+/// @param knobs  Optional knob vector.
+/// @param outs   Output slice `[p[, stats]]`.
+/// @param mr     Memory resource (`nullptr` for default).
+NUMKIT_LINALG_API void symamd(const Value &a, const Value &knobs, keel::MutArrayRef<Value> outs, keel::Allocator *mr = nullptr);
+
+/// @overload
+/// @param a      Square matrix.
+/// @param knobs  Optional knob vector.
+/// @param mr     Memory resource (`nullptr` for default).
+/// @return       `1 x n` permutation vector.
+[[nodiscard]] inline Value symamd(const Value &a, const Value &knobs = Value(), keel::Allocator *mr = nullptr) {
+    Value out; symamd(a, knobs, keel::MutArrayRef<Value>(&out, 1u), mr); return out;
+}
+
+/// @brief Typed multi-output @ref symamd returning `[p, stats]`.
+/// @tparam N     Output arity (`2`).
+/// @param a      Square matrix.
+/// @param knobs  Optional knob vector.
+/// @param mr     Memory resource (`nullptr` for default).
+/// @return       Structured tuple `(p, stats)`.
+template <keel::usize N>
+requires (N == 2u)
+[[nodiscard]] inline ValueOut<N> symamd(const Value &a, const Value &knobs = Value(), keel::Allocator *mr = nullptr) {
+    Value buf[N]; symamd(a, knobs, keel::MutArrayRef<Value>(buf, N), mr); return moveValueOut<N>(buf);
+}
+
+/// @brief Column approximate minimum degree permutation (`[p, stats] = colamd(A[, knobs])`).
+/// @param a      Sparse or dense matrix.
+/// @param knobs  Optional knob vector.
+/// @param outs   Output slice `[p[, stats]]`.
+/// @param mr     Memory resource (`nullptr` for default).
+NUMKIT_LINALG_API void colamd(const Value &a, const Value &knobs, keel::MutArrayRef<Value> outs, keel::Allocator *mr = nullptr);
+
+/// @overload
+/// @param a      Sparse or dense matrix.
+/// @param knobs  Optional knob vector.
+/// @param mr     Memory resource (`nullptr` for default).
+/// @return       `1 x n` column permutation vector.
+[[nodiscard]] inline Value colamd(const Value &a, const Value &knobs = Value(), keel::Allocator *mr = nullptr) {
+    Value out; colamd(a, knobs, keel::MutArrayRef<Value>(&out, 1u), mr); return out;
+}
+
+/// @brief Typed multi-output @ref colamd returning `[p, stats]`.
+/// @tparam N     Output arity (`2`).
+/// @param a      Sparse or dense matrix.
+/// @param knobs  Optional knob vector.
+/// @param mr     Memory resource (`nullptr` for default).
+/// @return       Structured tuple `(p, stats)`.
+template <keel::usize N>
+requires (N == 2u)
+[[nodiscard]] inline ValueOut<N> colamd(const Value &a, const Value &knobs = Value(), keel::Allocator *mr = nullptr) {
+    Value buf[N]; colamd(a, knobs, keel::MutArrayRef<Value>(buf, N), mr); return moveValueOut<N>(buf);
+}
+
+/// @brief Structural rank of a sparse/dense matrix (`sprank(A)`).
+/// @param a   2-D matrix.
+/// @param mr  Memory resource (`nullptr` for default).
+/// @return    Scalar structural rank.
+[[nodiscard]] NUMKIT_LINALG_API Value sprank(const Value &a, keel::Allocator *mr = nullptr);
+
+/// @brief Dulmage-Mendelsohn permutation (`[p, q, r, s] = dmperm(A)`).
+/// @param a     2-D matrix.
+/// @param outs  Output slice (`[match]` or `[p, q, r, s, ...]`).
+/// @param mr    Memory resource (`nullptr` for default).
+NUMKIT_LINALG_API void dmperm(const Value &a, keel::MutArrayRef<Value> outs, keel::Allocator *mr = nullptr);
+
+/// @overload
+/// @param a   2-D matrix.
+/// @param mr  Memory resource (`nullptr` for default).
+/// @return    Maximum matching row vector.
+[[nodiscard]] inline Value dmperm(const Value &a, keel::Allocator *mr = nullptr) {
+    Value out; dmperm(a, keel::MutArrayRef<Value>(&out, 1u), mr); return out;
+}
+
+/// @brief Typed multi-output @ref dmperm returning `[p, q, r, s[, cc, rr]]`.
+/// @tparam N  Output arity in `[2, 6]`.
+/// @param a   2-D matrix.
+/// @param mr  Memory resource (`nullptr` for default).
+/// @return    Structured tuple of output vectors.
+template <keel::usize N>
+requires (N >= 2u && N <= 6u)
+[[nodiscard]] inline ValueOut<N> dmperm(const Value &a, keel::Allocator *mr = nullptr) {
+    Value buf[N]; dmperm(a, keel::MutArrayRef<Value>(buf, N), mr); return moveValueOut<N>(buf);
+}
+
+/// @brief Elimination tree (`[parent, post] = etree(A[, mode])`).
+/// @param a     2-D matrix.
+/// @param mode  Optional `'sym'` or `'col'`.
+/// @param outs  Output slice `[parent[, post]]`.
+/// @param mr    Memory resource (`nullptr` for default).
+NUMKIT_LINALG_API void etree(const Value &a, const Value &mode, keel::MutArrayRef<Value> outs, keel::Allocator *mr = nullptr);
+
+/// @overload
+/// @param a     2-D matrix.
+/// @param mode  Optional `'sym'` or `'col'`.
+/// @param mr    Memory resource (`nullptr` for default).
+/// @return      Elimination tree parent vector.
+[[nodiscard]] inline Value etree(const Value &a, const Value &mode = Value(), keel::Allocator *mr = nullptr) {
+    Value out; etree(a, mode, keel::MutArrayRef<Value>(&out, 1u), mr); return out;
+}
+
+/// @brief Typed multi-output @ref etree returning `[parent, post]`.
+/// @tparam N    Output arity (`2`).
+/// @param a     2-D matrix.
+/// @param mode  Optional `'sym'` or `'col'`.
+/// @param mr    Memory resource (`nullptr` for default).
+/// @return      Structured tuple `(parent, post)`.
+template <keel::usize N>
+requires (N == 2u)
+[[nodiscard]] inline ValueOut<N> etree(const Value &a, const Value &mode = Value(), keel::Allocator *mr = nullptr) {
+    Value buf[N]; etree(a, mode, keel::MutArrayRef<Value>(buf, N), mr); return moveValueOut<N>(buf);
+}
+
+/// @brief Symbolic Cholesky factorization (`[count, h, parent, post, R] = symbfact(A[, kind[, mode]])`).
+/// @param a     2-D matrix.
+/// @param kind  Optional `'sym'`, `'col'`, `'row'`, or `'lo'`.
+/// @param mode  Optional `'upper'` or `'lower'`.
+/// @param outs  Output slice `[count, h, parent, post, R]`.
+/// @param mr    Memory resource (`nullptr` for default).
+NUMKIT_LINALG_API void symbfact(const Value &a, const Value &kind, const Value &mode, keel::MutArrayRef<Value> outs, keel::Allocator *mr = nullptr);
+
+/// @overload
+/// @param a     2-D matrix.
+/// @param kind  Optional `'sym'`, `'col'`, `'row'`, or `'lo'`.
+/// @param mode  Optional `'upper'` or `'lower'`.
+/// @param mr    Memory resource (`nullptr` for default).
+/// @return      Symbolic column/row fill count vector.
+[[nodiscard]] inline Value symbfact(const Value &a, const Value &kind = Value(), const Value &mode = Value(), keel::Allocator *mr = nullptr) {
+    Value out; symbfact(a, kind, mode, keel::MutArrayRef<Value>(&out, 1u), mr); return out;
+}
+
+/// @brief Typed multi-output @ref symbfact returning `[count, h, parent, post, R]`.
+/// @tparam N    Output arity in `[2, 5]`.
+/// @param a     2-D matrix.
+/// @param kind  Optional `'sym'`, `'col'`, `'row'`, or `'lo'`.
+/// @param mode  Optional `'upper'` or `'lower'`.
+/// @param mr    Memory resource (`nullptr` for default).
+/// @return      Structured tuple `(count, h[, ...])`.
+template <keel::usize N>
+requires (N >= 2u && N <= 5u)
+[[nodiscard]] inline ValueOut<N> symbfact(const Value &a, const Value &kind = Value(), const Value &mode = Value(), keel::Allocator *mr = nullptr) {
+    Value buf[N]; symbfact(a, kind, mode, keel::MutArrayRef<Value>(buf, N), mr); return moveValueOut<N>(buf);
+}
+
+/// @brief Incomplete LU factorization (`[L, U[, P]] = ilu(A[, opts])`).
+/// @param a     Square sparse matrix.
+/// @param opts  Optional options struct (`type`, `droptol`, `milu`, `udiag`, `thresh`).
+/// @param outs  Output slice `[L, U[, P]]`.
+/// @param mr    Memory resource (`nullptr` for default).
+NUMKIT_LINALG_API void ilu(const Value &a, const Value &opts, keel::MutArrayRef<Value> outs, keel::Allocator *mr = nullptr);
+
+/// @overload
+/// @param a     Square sparse matrix.
+/// @param opts  Optional options struct.
+/// @param mr    Memory resource (`nullptr` for default).
+/// @return      Lower triangular factor `L`.
+[[nodiscard]] inline Value ilu(const Value &a, const Value &opts = Value(), keel::Allocator *mr = nullptr) {
+    Value out; ilu(a, opts, keel::MutArrayRef<Value>(&out, 1u), mr); return out;
+}
+
+/// @brief Typed multi-output @ref ilu returning `[L, U[, P]]`.
+/// @tparam N    Output arity in `[2, 3]`.
+/// @param a     Square sparse matrix.
+/// @param opts  Optional options struct.
+/// @param mr    Memory resource (`nullptr` for default).
+/// @return      Structured tuple `(L, U[, P])`.
+template <keel::usize N>
+requires (N >= 2u && N <= 3u)
+[[nodiscard]] inline ValueOut<N> ilu(const Value &a, const Value &opts = Value(), keel::Allocator *mr = nullptr) {
+    Value buf[N]; ilu(a, opts, keel::MutArrayRef<Value>(buf, N), mr); return moveValueOut<N>(buf);
+}
 
 /// @}
 

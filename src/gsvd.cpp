@@ -4,6 +4,7 @@
 #include <keel/array.h>
 #include <keel/complex.h>
 #include <keel/core.h>
+#include <keel/format.h>
 #include <keel/linalg.h>
 #include <keel/memory.h>
 #include <keel/tuple.h>
@@ -60,7 +61,7 @@ Value gsvd_values(const Value &A, const Value &B, keel::Allocator *mr)
     return numkit::narrowDoubleToSingleIf(sigmas, wantSingle, mr);
 }
 
-void gsvd_full_impl(const Value &A, const Value &B, keel::MutArrayRef<Value> outs, keel::Allocator *mr)
+void gsvd_full_impl(const Value &A, const Value &B, bool econ, keel::MutArrayRef<Value> outs, keel::Allocator *mr)
 {
     Value Ac = (A.type() == ValueType::LOGICAL) ? numkit::toDoubleArray(A, mr) : A;
     Value Bc = (B.type() == ValueType::LOGICAL) ? numkit::toDoubleArray(B, mr) : B;
@@ -84,11 +85,13 @@ void gsvd_full_impl(const Value &A, const Value &B, keel::MutArrayRef<Value> out
         if (outs.size() >= 5u) outs[4] = keel::move(S);
     };
     if (m == 0 || n == 0 || p == 0) {
-        emit(Value::matrix(m, m, rtype, mr),
-             Value::matrix(p, p, rtype, mr),
+        const keel::usize mu = econ ? keel::min(m, n) : m;
+        const keel::usize pu = econ ? keel::min(p, n) : p;
+        emit(Value::matrix(m, mu, rtype, mr),
+             Value::matrix(p, pu, rtype, mr),
              Value::matrix(n, n, rtype, mr),
-             Value::matrix(m, n, rtype, mr),
-             Value::matrix(p, n, rtype, mr));
+             Value::matrix(mu, n, rtype, mr),
+             Value::matrix(pu, n, rtype, mr));
         return;
     }
 
@@ -97,6 +100,17 @@ void gsvd_full_impl(const Value &A, const Value &B, keel::MutArrayRef<Value> out
 
     auto C = Value::matrix(m, n, ValueType::DOUBLE, mr);
     auto S_out = Value::matrix(p, n, ValueType::DOUBLE, mr);
+    auto sliceEcon = [&](Value U, Value V, Value X, Value Cval, Value Sval) {
+        if (econ && m > n) {
+            U = U.sliceCols(0u, n, mr);
+            Cval = Cval.sliceBlock(n, n, mr);
+        }
+        if (econ && p > n) {
+            V = V.sliceCols(0u, n, mr);
+            Sval = Sval.sliceBlock(n, n, mr);
+        }
+        emit(keel::move(U), keel::move(V), keel::move(X), keel::move(Cval), keel::move(Sval));
+    };
 
     if (Ac.isComplex() || Bc.isComplex()) {
         keel::ArenaTemp scratch = keel::get_scratch(mr);
@@ -112,11 +126,11 @@ void gsvd_full_impl(const Value &A, const Value &B, keel::MutArrayRef<Value> out
             keel::MutMatRef<keel::f64>({C.doubleDataMut(), m * n}, m, n),
             keel::MutMatRef<keel::f64>({S_out.doubleDataMut(), p * n}, p, n),
             mr);
-        emit(numkit::narrowDoubleToSingleIf(numkit::narrowComplexIfReal(U, mr), wantSingle, mr),
-             numkit::narrowDoubleToSingleIf(numkit::narrowComplexIfReal(V, mr), wantSingle, mr),
-             numkit::narrowDoubleToSingleIf(numkit::narrowComplexIfReal(X, mr), wantSingle, mr),
-             numkit::narrowDoubleToSingleIf(C, wantSingle, mr),
-             numkit::narrowDoubleToSingleIf(S_out, wantSingle, mr));
+        sliceEcon(numkit::narrowDoubleToSingleIf(numkit::narrowComplexIfReal(U, mr), wantSingle, mr),
+                  numkit::narrowDoubleToSingleIf(numkit::narrowComplexIfReal(V, mr), wantSingle, mr),
+                  numkit::narrowDoubleToSingleIf(numkit::narrowComplexIfReal(X, mr), wantSingle, mr),
+                  numkit::narrowDoubleToSingleIf(C, wantSingle, mr),
+                  numkit::narrowDoubleToSingleIf(S_out, wantSingle, mr));
         return;
     }
 
@@ -132,11 +146,11 @@ void gsvd_full_impl(const Value &A, const Value &B, keel::MutArrayRef<Value> out
         keel::MutMatRef<keel::f64>({C.doubleDataMut(), m * n}, m, n),
         keel::MutMatRef<keel::f64>({S_out.doubleDataMut(), p * n}, p, n),
         mr);
-    emit(numkit::narrowDoubleToSingleIf(U, wantSingle, mr),
-         numkit::narrowDoubleToSingleIf(V, wantSingle, mr),
-         numkit::narrowDoubleToSingleIf(X, wantSingle, mr),
-         numkit::narrowDoubleToSingleIf(C, wantSingle, mr),
-         numkit::narrowDoubleToSingleIf(S_out, wantSingle, mr));
+    sliceEcon(numkit::narrowDoubleToSingleIf(U, wantSingle, mr),
+              numkit::narrowDoubleToSingleIf(V, wantSingle, mr),
+              numkit::narrowDoubleToSingleIf(X, wantSingle, mr),
+              numkit::narrowDoubleToSingleIf(C, wantSingle, mr),
+              numkit::narrowDoubleToSingleIf(S_out, wantSingle, mr));
 }
 
 } // anonymous namespace
@@ -144,12 +158,27 @@ void gsvd_full_impl(const Value &A, const Value &B, keel::MutArrayRef<Value> out
 void gsvd(const Value &a, const Value &b, const Value &opt,
           keel::MutArrayRef<Value> outs, keel::Allocator *mr)
 {
-    (void)opt;
+    bool econ = false;
+    if (!opt.isUnset()) {
+        if (opt.isText()) {
+            keel::String s = opt.toString();
+            s.to_ascii_lower_in_place();
+            if (s == "econ") econ = true;
+            else if (s != "full")
+                throw Error(keel::format("gsvd: unknown option '{}'", s),
+                            0, 0, "gsvd", "", "numkit:gsvd:badOption");
+        } else if (opt.isNumeric() && opt.numel() == 1u && opt.toScalar() == 0.0) {
+            econ = true;
+        } else {
+            throw Error("gsvd: optional third argument must be 0 or 'econ'",
+                        0, 0, "gsvd", "", "numkit:gsvd:badOption");
+        }
+    }
     if (outs.size() <= 1u) {
         if (!outs.empty()) outs[0] = gsvd_values(a, b, mr);
         return;
     }
-    gsvd_full_impl(a, b, outs, mr);
+    gsvd_full_impl(a, b, econ, outs, mr);
 }
 
 } // namespace numkit::linalg

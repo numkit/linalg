@@ -118,18 +118,23 @@ Value matrixSolve(const Value &a, const Value &b, const char *opname, keel::Allo
         throw Error(keel::format("{}: matrix dimensions must agree", opname),
                     0, 0, opname, "", keel::format("numkit:{}:dim", opname));
 
+    const bool wantSingle = detail::isSingleFloat(a) || detail::isSingleFloat(b);
+    const bool anyCplx = a.isComplex() || b.isComplex();
     if (m == 0 || n == 0 || k == 0) {
-        return Value::matrix(n, k, (a.isComplex() || b.isComplex()) ? ValueType::COMPLEX : ValueType::DOUBLE, mr);
+        const ValueType vt = anyCplx
+            ? (wantSingle ? ValueType::COMPLEX_SINGLE : ValueType::COMPLEX)
+            : (wantSingle ? ValueType::SINGLE : ValueType::DOUBLE);
+        return Value::matrix(n, k, vt, mr);
     }
 
     keel::ArenaTemp arena = keel::get_scratch(mr);
 
-    if (a.isComplex() || b.isComplex()) {
+    if (anyCplx) {
         auto av = a.viewComplex(arena);
         auto bv = b.viewComplex(arena);
         if (m == n) {
             Value x = squareSolve<keel::c64>(av.data(), bv.data(), n, k, ValueType::COMPLEX, mr, arena);
-            return demoteRealIfNearlyZeroImag(x, mr);
+            return numkit::narrowDoubleToSingleIf(demoteRealIfNearlyZeroImag(x, mr), wantSingle, mr);
         }
         Value x = Value::complexMatrixUninit(n, k, mr);
         if (!keel::linalg::lapack::la_solve(m, n, k, av.data(), m, bv.data(), m,
@@ -138,13 +143,15 @@ Value matrixSolve(const Value &a, const Value &b, const char *opname, keel::Allo
                         0, 0, opname, "",
                         keel::format("numkit:{}:singular", opname));
         }
-        return demoteRealIfNearlyZeroImag(x, mr);
+        return numkit::narrowDoubleToSingleIf(demoteRealIfNearlyZeroImag(x, mr), wantSingle, mr);
     }
 
     auto av = a.viewDouble(arena);
     auto bv = b.viewDouble(arena);
     if (m == n)
-        return squareSolve<keel::f64>(av.data(), bv.data(), n, k, ValueType::DOUBLE, mr, arena);
+        return numkit::narrowDoubleToSingleIf(
+            squareSolve<keel::f64>(av.data(), bv.data(), n, k, ValueType::DOUBLE, mr, arena),
+            wantSingle, mr);
 
     Value x = Value::matrixUninit(n, k, ValueType::DOUBLE, mr);
     if (!keel::linalg::lapack::la_solve(m, n, k, av.data(), m, bv.data(), m,
@@ -153,7 +160,7 @@ Value matrixSolve(const Value &a, const Value &b, const char *opname, keel::Allo
                     0, 0, opname, "",
                     keel::format("numkit:{}:singular", opname));
     }
-    return x;
+    return numkit::narrowDoubleToSingleIf(x, wantSingle, mr);
 }
 
 inline keel::linalg::MatrixTranspose toBlasTransReal(keel::u8 tr) noexcept
@@ -581,6 +588,31 @@ Value mpower(const Value &a, const Value &b, keel::Allocator *mr)
             return outR;
         }
         return outC;
+    }
+    if (a.isScalar() && !b.isScalar()) {
+        if (b.dims().ndim() != 2 || b.dims().rows() != b.dims().cols())
+            throw Error("mpower: matrix exponent must be square", 0, 0, "mpower", "", "numkit:mpower:notSquare");
+        argcheck::require(a, "mpower", "A", 1, argcheck::kNumericLogicalChar);
+        argcheck::require(b, "mpower", "B", 2, argcheck::kNumericLogicalChar);
+        const bool outSingle = (a.type() == ValueType::SINGLE || a.type() == ValueType::COMPLEX_SINGLE ||
+                                b.type() == ValueType::SINGLE || b.type() == ValueType::COMPLEX_SINGLE);
+        if (b.isEmpty())
+            return Value::matrix(0u, 0u, outSingle ? ValueType::SINGLE : ValueType::DOUBLE, p);
+        Value bWork = b.isSparse() ? b.toFull(p) : b;
+        if (!a.isComplex() && !bWork.isComplex()) {
+            const keel::f64 av = a.toScalar();
+            if (av > 0.0) {
+                Value scaled = numkit::math::times(Value::scalar(keel::log(av), p),
+                                                   numkit::widenToFloat64(bWork, p), p);
+                Value res = expm(scaled, p);
+                return numkit::narrowDoubleToSingleIf(res, outSingle, p);
+            }
+        }
+        const keel::c64 lna = keel::log(a.toComplex());
+        Value scaled = numkit::math::times(Value::complexScalar(lna, p),
+                                           numkit::widenToFloat64(bWork, p), p);
+        Value res = narrowComplex(expm(scaled, p), p);
+        return numkit::narrowDoubleToSingleIf(res, outSingle, p);
     }
     throw Error("Matrix power not implemented", 0, 0, "power", "",
                 "numkit:power:notImplemented");

@@ -127,12 +127,12 @@ TEST(LinalgCppApiTest, StructuredBindingsDecompositionsAndSolvers)
     EXPECT_EQ(Q2.dims().rows(), 2u);
     EXPECT_NEAR(keel::abs(R2(1u, 0u)), 0.0, 1e-12);
 
-    auto [U, S, V] = la::svd<3>(SPD, Value(), mr);
+    auto [U, S, V] = la::svd<3>(SPD, Value(), Value(), mr);
     EXPECT_EQ(U.dims().rows(), 2u);
     EXPECT_GE(S(0u, 0u), S(1u, 1u));
     EXPECT_EQ(V.dims().rows(), 2u);
 
-    auto [Ve, De] = la::eig<2>(SPD, Value(), Value(), mr);
+    auto [Ve, De] = la::eig<2>(SPD, Value(), Value(), Value(), mr);
     EXPECT_EQ(Ve.dims().rows(), 2u);
     EXPECT_LT(De(0u, 0u), De(1u, 1u));
 

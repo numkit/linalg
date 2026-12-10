@@ -282,7 +282,8 @@ void qrdelete(const Value &q, const Value &r, const Value &j, const Value &orien
     if (outs.size() >= 2u) outs[1] = keel::move(R1);
 }
 
-Value cholupdate(const Value &r, const Value &x, const Value &sign, keel::Allocator *mr)
+void cholupdate(const Value &r, const Value &x, const Value &sign,
+                keel::MutArrayRef<Value> outs, keel::Allocator *mr)
 {
     keel::i32 sgn = 1;
     if (!sign.isUnset()) {
@@ -310,8 +311,11 @@ Value cholupdate(const Value &r, const Value &x, const Value &sign, keel::Alloca
         throw Error("cholupdate: x must have length equal to size(R, 1)",
                     0, 0, "cholupdate", "", "numkit:cholupdate:badX");
     const bool wantSingle = (r.type() == ValueType::SINGLE || x.type() == ValueType::SINGLE);
-    if (n == 0)
-        return Value::matrix(0, 0, wantSingle ? ValueType::SINGLE : ValueType::DOUBLE, mr);
+    if (n == 0) {
+        if (!outs.empty()) outs[0] = Value::matrix(0, 0, wantSingle ? ValueType::SINGLE : ValueType::DOUBLE, mr);
+        if (outs.size() >= 2u) outs[1] = Value::scalar(0.0, mr);
+        return;
+    }
 
     const Value Rw = numkit::widenSingleToDouble(r, mr);
     auto out = Value::matrix(n, n, ValueType::DOUBLE, mr);
@@ -325,10 +329,16 @@ Value cholupdate(const Value &r, const Value &x, const Value &sign, keel::Alloca
             /*downdate=*/(sgn == -1),
             keel::MutMatRef<keel::f64>({out.doubleDataMut(), n * n}, n, n),
             mr).is_ok()) {
+        if (outs.size() >= 2u) {
+            outs[0] = numkit::narrowDoubleToSingleIf(out, wantSingle, mr);
+            outs[1] = Value::scalar(1.0, mr);
+            return;
+        }
         throw Error("cholupdate: downdate would break positive-definiteness",
                     0, 0, "cholupdate", "", "numkit:cholupdate:downdateFailed");
     }
-    return numkit::narrowDoubleToSingleIf(out, wantSingle, mr);
+    if (!outs.empty()) outs[0] = numkit::narrowDoubleToSingleIf(out, wantSingle, mr);
+    if (outs.size() >= 2u) outs[1] = Value::scalar(0.0, mr);
 }
 
 } // namespace numkit::linalg

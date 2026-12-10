@@ -1,6 +1,7 @@
 // Linear-system solvers: linsolve, lsqminnorm, lsqnonneg.
 
 #include <keel/algo.h>
+#include <keel/algo.h>
 #include <keel/arena.h>
 #include <keel/array.h>
 #include <keel/complex.h>
@@ -68,27 +69,79 @@ Value lsqminnorm_impl(const Value &A, const Value &B, bool have_tol, keel::f64 t
 
 } // namespace detail
 
-Value linsolve(const Value &a, const Value &b, const Value &opts, keel::Allocator *mr)
+void linsolve(const Value &a, const Value &b, const Value &opts,
+              keel::MutArrayRef<Value> outs, keel::Allocator *mr)
 {
-    (void)opts;
     argcheck::requireFloat(a, "linsolve", "A", 1);
     argcheck::requireFloat(b, "linsolve", "B", 2);
     if (a.dims().ndim() != 2 || b.dims().ndim() != 2)
         throw Error("linsolve: A and B must be 2D matrices",
                     0, 0, "linsolve", "", "numkit:linsolve:notMatrix");
-    const keel::usize m = keel::as<keel::usize>(a.dims().dim(0));
-    const keel::usize n = keel::as<keel::usize>(a.dims().dim(1));
-    const keel::usize mb = keel::as<keel::usize>(b.dims().dim(0));
-    const keel::usize nrhs = keel::as<keel::usize>(b.dims().dim(1));
-    if (m != mb)
-        throw Error("linsolve: A and B must have the same number of rows",
-                    0, 0, "linsolve", "", "numkit:linsolve:badDims");
+
+    bool optUT = false, optLT = false, optUHess = false;
+    bool optSym = false, optPosDef = false, optRect = false, optTransA = false;
+    if (!opts.isUnset() && !opts.isEmpty()) {
+        if (!opts.isStruct() || opts.numel() != 1u)
+            throw Error("linsolve: third argument OPTS must be a scalar struct",
+                        0, 0, "linsolve", "", "numkit:linsolve:badOpts");
+        keel::ArenaTemp oScratch = keel::get_scratch(mr);
+        keel::Array<keel::String> names = opts.fieldNamesInOrder(oScratch.allocator());
+        keel::for_each(names.as_ref(), [&](const keel::String &fn) {
+            const Value *fv = opts.tryField(fn.as_ref());
+            if (!fv || fv->numel() != 1u || fv->isComplex() ||
+                (!fv->isLogical() && !fv->isNumeric())) {
+                throw Error("linsolve: OPTS fields must be logical scalars",
+                            0, 0, "linsolve", "", "numkit:linsolve:badOpts");
+            }
+            const keel::f64 raw = fv->toScalar();
+            if (raw != 0.0 && raw != 1.0)
+                throw Error("linsolve: OPTS fields must be true/false or 0/1 scalars",
+                            0, 0, "linsolve", "", "numkit:linsolve:badOpts");
+            const bool flag = (raw != 0.0);
+            const keel::StringRef k = fn.as_ref();
+            if      (k == "UT")     optUT = flag;
+            else if (k == "LT")     optLT = flag;
+            else if (k == "UHESS")  optUHess = flag;
+            else if (k == "SYM")    optSym = flag;
+            else if (k == "POSDEF") optPosDef = flag;
+            else if (k == "RECT")   optRect = flag;
+            else if (k == "TRANSA") optTransA = flag;
+            else
+                throw Error("linsolve: unknown field in OPTS struct",
+                            0, 0, "linsolve", "", "numkit:linsolve:badOpts");
+        });
+        if ((optUT && optLT) || (optPosDef && !optSym) ||
+            ((optUT || optLT) && (optSym || optPosDef || optUHess)) ||
+            (optUHess && (optSym || optPosDef))) {
+            throw Error("linsolve: incompatible fields in OPTS struct",
+                        0, 0, "linsolve", "", "numkit:linsolve:badOpts");
+        }
+        (void)optRect;
+    }
 
     const bool wantSingle = detail::isSingleFloat(a) || detail::isSingleFloat(b);
     Value Aw = numkit::widenSingleToDouble(a, mr);
     Value Bw = numkit::widenSingleToDouble(b, mr);
 
-    if (Aw.isComplex() || Bw.isComplex()) {
+    if (optUT) Aw = triu(Aw, Value::scalar(0.0, mr), mr);
+    else if (optLT) Aw = tril(Aw, Value::scalar(0.0, mr), mr);
+    if (optTransA) Aw = pagectranspose(Aw, mr);
+
+    const keel::usize m = keel::as<keel::usize>(Aw.dims().dim(0));
+    const keel::usize n = keel::as<keel::usize>(Aw.dims().dim(1));
+    const keel::usize mb = keel::as<keel::usize>(b.dims().dim(0));
+    const keel::usize nrhs = keel::as<keel::usize>(b.dims().dim(1));
+    if ((optSym || optPosDef || optUHess) && m != n)
+        throw Error("linsolve: OPTS requires square matrix A",
+                    0, 0, "linsolve", "", "numkit:linsolve:badOpts");
+    if (m != mb)
+        throw Error("linsolve: A and B must have the same number of rows",
+                    0, 0, "linsolve", "", "numkit:linsolve:badDims");
+
+    Value X;
+    if (m == 0u || n == 0u || nrhs == 0u) {
+        X = Value::matrix(n, nrhs, wantSingle ? ValueType::SINGLE : ValueType::DOUBLE, mr);
+    } else if (Aw.isComplex() || Bw.isComplex()) {
         if (m < n) {
             throw Error("linsolve: complex wide matrices (m < n) deferred",
                         0, 0, "linsolve", "", "numkit:linsolve:wide");
@@ -103,16 +156,22 @@ Value linsolve(const Value &a, const Value &b, const Value &opts, keel::Allocato
             throw Error("linsolve: A is singular or rank-deficient",
                         0, 0, "linsolve", "", "numkit:linsolve:singular");
         }
-        return numkit::narrowDoubleToSingleIf(numkit::narrowComplexIfReal(out, mr), wantSingle, mr);
+        X = numkit::narrowDoubleToSingleIf(numkit::narrowComplexIfReal(out, mr), wantSingle, mr);
+    } else {
+        keel::ArenaTemp scratch = keel::get_scratch(mr);
+        auto out = Value::matrix(n, nrhs, ValueType::DOUBLE, mr);
+        if (!keel::linalg::lapack::la_solve(m, n, nrhs, Aw.doubleData(), m, Bw.doubleData(), m,
+                                            out.doubleDataMut(), n, scratch.allocator()))
+            throw Error("linsolve: A is singular or rank-deficient",
+                        0, 0, "linsolve", "", "numkit:linsolve:singular");
+        X = numkit::narrowDoubleToSingleIf(out, wantSingle, mr);
     }
 
-    keel::ArenaTemp scratch = keel::get_scratch(mr);
-    auto out = Value::matrix(n, nrhs, ValueType::DOUBLE, mr);
-    if (!keel::linalg::lapack::la_solve(m, n, nrhs, Aw.doubleData(), m, Bw.doubleData(), m,
-                                        out.doubleDataMut(), n, scratch.allocator()))
-        throw Error("linsolve: A is singular or rank-deficient",
-                    0, 0, "linsolve", "", "numkit:linsolve:singular");
-    return numkit::narrowDoubleToSingleIf(out, wantSingle, mr);
+    if (!outs.empty()) outs[0] = keel::move(X);
+    if (outs.size() >= 2u) {
+        Value R = (m == n) ? rcond(Aw, mr) : rank(Aw, Value(), mr);
+        outs[1] = numkit::narrowDoubleToSingleIf(R, wantSingle, mr);
+    }
 }
 
 Value lsqminnorm(const Value &a, const Value &b, const Value &tol, keel::Allocator *mr)

@@ -1,6 +1,7 @@
 // Hessenberg reduction, Schur decomposition, polyeig, and ordeig.
 
 #include <keel/algo.h>
+#include <keel/algo.h>
 #include <keel/arena.h>
 #include <keel/array.h>
 #include <keel/complex.h>
@@ -242,6 +243,7 @@ void polyeig(const Value &a0, const Value &a1, keel::ArrayRef<Value> higher_coef
         const ValueType vt = wantSingle ? ValueType::SINGLE : ValueType::DOUBLE;
         outs[0] = Value::matrix(n, 0u, vt, mr);
         outs[1] = Value::matrix(0u, 1u, vt, mr);
+        if (outs.size() >= 3u) outs[2] = Value::matrix(0u, 1u, vt, mr);
         return;
     }
 
@@ -256,6 +258,7 @@ void polyeig(const Value &a0, const Value &a1, keel::ArrayRef<Value> higher_coef
             keel::MutArrayRef<keel::c64>(e.complexDataMut(), N));
         outs[0] = numkit::narrowDoubleToSingleIf(numkit::narrowComplexIfReal(V, mr), wantSingle, mr);
         outs[1] = numkit::narrowDoubleToSingleIf(numkit::narrowComplexIfReal(e, mr), wantSingle, mr);
+        if (outs.size() >= 3u) outs[2] = numkit::narrowDoubleToSingleIf(condeig(L, mr), wantSingle, mr);
         return;
     }
 
@@ -269,9 +272,10 @@ void polyeig(const Value &a0, const Value &a1, keel::ArrayRef<Value> higher_coef
         keel::MutArrayRef<keel::f64>(e.doubleDataMut(), N));
     outs[0] = numkit::narrowDoubleToSingleIf(V, wantSingle, mr);
     outs[1] = numkit::narrowDoubleToSingleIf(e, wantSingle, mr);
+    if (outs.size() >= 3u) outs[2] = numkit::narrowDoubleToSingleIf(condeig(L, mr), wantSingle, mr);
 }
 
-Value ordeig(const Value &t, keel::Allocator *mr)
+Value ordeig(const Value &t, const Value &b, keel::Allocator *mr)
 {
     argcheck::requireFloat(t, "ordeig", "T", 1);
     if (t.dims().ndim() != 2)
@@ -281,6 +285,44 @@ Value ordeig(const Value &t, keel::Allocator *mr)
     if (n != keel::as<keel::usize>(t.dims().dim(1)))
         throw Error("ordeig: T must be square",
                     0, 0, "ordeig", "", "numkit:ordeig:notSquare");
+
+    if (!b.isUnset()) {
+        argcheck::requireFloat(b, "ordeig", "B", 2);
+        if (b.dims().ndim() != 2)
+            throw Error("ordeig: B must be a 2D matrix",
+                        0, 0, "ordeig", "", "numkit:ordeig:notMatrix");
+        if (keel::as<keel::usize>(b.dims().dim(0)) != n ||
+            keel::as<keel::usize>(b.dims().dim(1)) != n)
+            throw Error("ordeig: T and B must be square matrices of the same size",
+                        0, 0, "ordeig", "", "numkit:ordeig:sizeMismatch");
+        const bool wantSingle = detail::isSingleFloat(t) || detail::isSingleFloat(b);
+        if (n == 0)
+            return Value::matrix(0, 1, wantSingle ? ValueType::SINGLE : ValueType::DOUBLE, mr);
+        keel::ArenaTemp scratch = keel::get_scratch(mr);
+        if (t.isComplex() || b.isComplex()) {
+            const keel::ArrayRef<keel::c64> dt = t.diagCol(scratch.allocator()).viewComplex(scratch);
+            const keel::ArrayRef<keel::c64> db = b.diagCol(scratch.allocator()).viewComplex(scratch);
+            Value out = Value::complexMatrix(n, 1, mr);
+            keel::c64 *od = out.complexDataMut();
+            keel::Array<keel::usize> idx(n, scratch.allocator());
+            keel::iota(idx.as_mut_ref(), keel::usize{0});
+            keel::for_each(idx.as_ref(), [&](keel::usize i) {
+                od[i] = dt[i] / db[i];
+            });
+            return numkit::narrowDoubleToSingleIf(numkit::narrowComplexIfReal(out, mr), wantSingle, mr);
+        }
+        Value Tw = numkit::widenSingleToDouble(t, scratch.allocator());
+        Value Bw = numkit::widenSingleToDouble(b, scratch.allocator());
+        Value Zeye = Value::eye(n, ValueType::DOUBLE, scratch.allocator());
+        Value Vdum = Value::complexMatrix(n, n, scratch.allocator());
+        keel::Array<keel::c64> evals(n, scratch.allocator());
+        keel::linalg::lapack::qz_real_eigenvectors(
+            n, Tw.doubleData(), n, Bw.doubleData(), n, Zeye.doubleData(), n,
+            Vdum.complexDataMut(), n, evals.data(), scratch.allocator());
+        Value out = Value::fromBuffer(Dims{n, 1}, evals.as_ref(), ValueType::COMPLEX, mr);
+        return numkit::narrowDoubleToSingleIf(numkit::narrowComplexIfReal(out, mr), wantSingle, mr);
+    }
+
     if (n == 0)
         return Value::matrix(0, 1, t.type(), mr);
 

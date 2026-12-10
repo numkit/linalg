@@ -11,6 +11,7 @@
 #include <keel/linalg.h>
 #include <numkit/linalg.hpp>
 
+#include "linalg_internal.hpp"
 #include <numkit/value/value.hpp>
 #include <numkit/value/error.hpp>
 
@@ -30,15 +31,19 @@ void cdf2rdf(const Value &v, const Value &d, keel::MutArrayRef<Value> outs, keel
         || keel::as<keel::usize>(v.dims().dim(1)) != n)
         throw Error("cdf2rdf: V and D shape mismatch",
                     0, 0, "cdf2rdf", "", "numkit:cdf2rdf:shapeMismatch");
+    const bool wantSingle = detail::isSingleFloat(v) || detail::isSingleFloat(d);
+    const ValueType rtype = wantSingle ? ValueType::SINGLE : ValueType::DOUBLE;
     if (n == 0) {
-        if (!outs.empty()) outs[0] = Value::matrix(0, 0, ValueType::DOUBLE, mr);
-        if (outs.size() >= 2u) outs[1] = Value::matrix(0, 0, ValueType::DOUBLE, mr);
+        if (!outs.empty()) outs[0] = Value::matrix(0, 0, rtype, mr);
+        if (outs.size() >= 2u) outs[1] = Value::matrix(0, 0, rtype, mr);
         return;
     }
 
+    const Value vw = numkit::widenSingleToDouble(v, mr);
+    const Value dw = numkit::widenSingleToDouble(d, mr);
     keel::ArenaTemp scratch = keel::get_scratch(mr);
-    auto Vv = v.viewComplex(scratch);
-    auto Dv = d.viewComplex(scratch);
+    auto Vv = vw.viewComplex(scratch);
+    auto Dv = dw.viewComplex(scratch);
 
     auto VRout = Value::matrix(n, n, ValueType::DOUBLE, mr);
     auto DRout = Value::matrix(n, n, ValueType::DOUBLE, mr);
@@ -50,8 +55,8 @@ void cdf2rdf(const Value &v, const Value &d, keel::MutArrayRef<Value> outs, keel
         throw Error("cdf2rdf: complex eigenvalues must come in conjugate pairs",
                     0, 0, "cdf2rdf", "", "numkit:cdf2rdf:badPair");
     }
-    if (!outs.empty()) outs[0] = keel::move(VRout);
-    if (outs.size() >= 2u) outs[1] = keel::move(DRout);
+    if (!outs.empty()) outs[0] = numkit::narrowDoubleToSingleIf(VRout, wantSingle, mr);
+    if (outs.size() >= 2u) outs[1] = numkit::narrowDoubleToSingleIf(DRout, wantSingle, mr);
 }
 
 void rsf2csf(const Value &u, const Value &t, keel::MutArrayRef<Value> outs, keel::Allocator *mr)
@@ -67,15 +72,18 @@ void rsf2csf(const Value &u, const Value &t, keel::MutArrayRef<Value> outs, keel
         || keel::as<keel::usize>(u.dims().dim(1)) != n)
         throw Error("rsf2csf: UR and TR shape mismatch",
                     0, 0, "rsf2csf", "", "numkit:rsf2csf:shapeMismatch");
+    const bool wantSingle = detail::isSingleFloat(u) || detail::isSingleFloat(t);
     if (n == 0) {
-        if (!outs.empty()) outs[0] = Value::matrix(0, 0, ValueType::COMPLEX, mr);
-        if (outs.size() >= 2u) outs[1] = Value::matrix(0, 0, ValueType::COMPLEX, mr);
+        if (!outs.empty()) outs[0] = numkit::narrowDoubleToSingleIf(Value::matrix(0, 0, ValueType::COMPLEX, mr), wantSingle, mr);
+        if (outs.size() >= 2u) outs[1] = numkit::narrowDoubleToSingleIf(Value::matrix(0, 0, ValueType::COMPLEX, mr), wantSingle, mr);
         return;
     }
 
+    const Value uw = numkit::widenSingleToDouble(u, mr);
+    const Value tw = numkit::widenSingleToDouble(t, mr);
     keel::ArenaTemp scratch = keel::get_scratch(mr);
-    auto Ur = u.viewMatDouble(scratch);
-    auto Tr = t.viewMatDouble(scratch);
+    auto Ur = uw.viewMatDouble(scratch);
+    auto Tr = tw.viewMatDouble(scratch);
 
     auto Uout = Value::matrix(n, n, ValueType::COMPLEX, mr);
     auto Tout = Value::matrix(n, n, ValueType::COMPLEX, mr);
@@ -84,8 +92,8 @@ void rsf2csf(const Value &u, const Value &t, keel::MutArrayRef<Value> outs, keel
         Tr,
         keel::MutMatRef<keel::c64>({Uout.complexDataMut(), n * n}, n, n),
         keel::MutMatRef<keel::c64>({Tout.complexDataMut(), n * n}, n, n));
-    if (!outs.empty()) outs[0] = keel::move(Uout);
-    if (outs.size() >= 2u) outs[1] = keel::move(Tout);
+    if (!outs.empty()) outs[0] = numkit::narrowDoubleToSingleIf(Uout, wantSingle, mr);
+    if (outs.size() >= 2u) outs[1] = numkit::narrowDoubleToSingleIf(Tout, wantSingle, mr);
 }
 
 } // namespace numkit::linalg

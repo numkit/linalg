@@ -15,6 +15,7 @@
 #include "linalg_internal.hpp"
 #include <numkit/value/argcheck.hpp>
 #include <numkit/value/error.hpp>
+#include <numkit/value/sparse_ops.hpp>
 #include <numkit/value/value.hpp>
 
 namespace numkit::linalg {
@@ -24,6 +25,7 @@ namespace {
 keel::f64 value_one_norm(const Value &A, keel::Allocator *mr)
 {
     if (A.isEmpty()) return 0.0;
+    if (A.isSparse()) return numkit::sparseNorm(A, Value::scalar(1.0, mr));
     keel::ArenaTemp scratch = keel::get_scratch(mr);
     return A.isComplex()
         ? keel::linalg::matrix_norm_1(A.viewMatComplex(scratch))
@@ -38,7 +40,7 @@ Value cond_2norm(const Value &A, keel::Allocator *mr)
     auto sv = detail::svd_values(Aw, mr);
     const keel::usize k = sv.numel();
     if (k == 0)
-        return numkit::narrowDoubleToSingleIf(Value::scalar(keel::Limits<keel::f64>::quiet_nan(), mr), wantSingle, mr);
+        return numkit::narrowDoubleToSingleIf(Value::scalar(0.0, mr), wantSingle, mr);
     const keel::f64 *s = sv.doubleData();
     const keel::f64 sigma_max = s[0];
     const keel::f64 sigma_min = s[k - 1];
@@ -139,7 +141,9 @@ Value inv(const Value &a, keel::Allocator *mr)
         throw Error("inv: matrix must be square",
                     0, 0, "inv", "", "numkit:inv:notSquare");
     if (m == 0)
-        return Value::matrix(0, 0, a.type(), mr);
+        return a.isSparse() ? a : Value::matrix(0, 0, a.type(), mr);
+    if (a.isSparse())
+        return numkit::sparseMldivide(a, numkit::sparseEye(n, n, mr), mr);
 
     const bool wantSingle = detail::isSingleFloat(a);
     Value Aw = numkit::widenSingleToDouble(a, mr);
@@ -185,6 +189,9 @@ Value trace(const Value &a, keel::Allocator *mr)
     if (a.dims().ndim() != 2)
         throw Error("trace: input must be a 2D matrix",
                     0, 0, "trace", "", "numkit:trace:notMatrix");
+    if (a.dims().rows() != a.dims().cols())
+        throw Error("trace: matrix must be square",
+                    0, 0, "trace", "", "numkit:trace:notSquare");
     keel::ArenaTemp scratch = keel::get_scratch(mr);
     if (a.isComplex()) {
         const keel::c64 s = keel::linalg::matrix_trace(a.viewMatComplex(scratch));
@@ -323,33 +330,76 @@ Value rcond(const Value &a, keel::Allocator *mr)
     return numkit::narrowDoubleToSingleIf(Value::scalar(1.0 / (anorm * inv_norm), mr), wantSingle, mr);
 }
 
-Value condest(const Value &a, keel::Allocator *mr)
+void condest(const Value &a, const Value &t, keel::MutArrayRef<Value> outs, keel::Allocator *mr)
 {
     argcheck::requireFloat(a, "condest", "A", 1);
     argcheck::require2DMatrix(a, "condest", "A", 1, "Not2D");
+    if (!t.isUnset()) {
+        (void)argcheck::expectedPositiveInteger(
+            argcheck::expectedReal(t, 2, "t", "condest"), 2, "t", "condest");
+    }
     const keel::usize M = a.dims().rows();
     const keel::usize N = a.dims().cols();
     if (M != N)
         throw Error("condest: matrix must be square",
                     0, 0, "condest", "", "numkit:condest:NotSquare");
     const bool wantSingle = a.type() == ValueType::SINGLE;
-    if (M == 0)
-        return numkit::narrowDoubleToSingleIf(Value::scalar(0.0, mr), wantSingle, mr);
+    auto emitInfWithE1 = [&]() {
+        if (!outs.empty())
+            outs[0] = numkit::narrowDoubleToSingleIf(Value::scalar(keel::Limits<keel::f64>::infinity(), mr), wantSingle, mr);
+        if (outs.size() >= 2u) {
+            Value v = Value::matrix(M, 1u, ValueType::DOUBLE, mr);
+            if (M > 0u) v.doubleDataMut()[0] = 1.0;
+            outs[1] = numkit::narrowDoubleToSingleIf(v, wantSingle, mr);
+        }
+    };
+    if (M == 0u) {
+        if (!outs.empty()) outs[0] = numkit::narrowDoubleToSingleIf(Value::scalar(0.0, mr), wantSingle, mr);
+        if (outs.size() >= 2u) outs[1] = Value::matrix(0u, 1u, wantSingle ? ValueType::SINGLE : ValueType::DOUBLE, mr);
+        return;
+    }
 
     const keel::f64 anorm = value_one_norm(a, mr);
-    if (anorm == 0.0)
-        return numkit::narrowDoubleToSingleIf(Value::scalar(keel::Limits<keel::f64>::infinity(), mr), wantSingle, mr);
+    if (anorm == 0.0) {
+        emitInfWithE1();
+        return;
+    }
 
     Value Ainv;
     try {
         Ainv = inv(a, mr);
     } catch (...) {
-        return numkit::narrowDoubleToSingleIf(Value::scalar(keel::Limits<keel::f64>::infinity(), mr), wantSingle, mr);
+        emitInfWithE1();
+        return;
     }
     const keel::f64 inv_norm = value_one_norm(Ainv, mr);
-    if (!keel::is_finite(inv_norm))
-        return numkit::narrowDoubleToSingleIf(Value::scalar(keel::Limits<keel::f64>::infinity(), mr), wantSingle, mr);
-    return numkit::narrowDoubleToSingleIf(Value::scalar(anorm * inv_norm, mr), wantSingle, mr);
+    if (!keel::is_finite(inv_norm)) {
+        emitInfWithE1();
+        return;
+    }
+    if (!outs.empty())
+        outs[0] = numkit::narrowDoubleToSingleIf(Value::scalar(anorm * inv_norm, mr), wantSingle, mr);
+    if (outs.size() >= 2u) {
+        keel::ArenaTemp scratch = keel::get_scratch(mr);
+        Value AinvFull = Ainv.isSparse() ? SparseValueAccess::toFull(Ainv, scratch.allocator()) : Ainv;
+        keel::Array<keel::f64> colNorms(M, scratch.allocator());
+        if (AinvFull.isComplex())
+            keel::linalg::vecnorm_2d(AinvFull.viewMatComplex(scratch), 1.0, 0u, colNorms.as_mut_ref());
+        else
+            keel::linalg::vecnorm_2d(AinvFull.viewMatDouble(scratch), 1.0, 0u, colNorms.as_mut_ref());
+        const keel::f64 *best = keel::max_element(colNorms.begin(), colNorms.end());
+        const keel::usize jMax = keel::as<keel::usize>(best - colNorms.begin());
+        const keel::f64 colSum = colNorms[jMax];
+        Value vCol = AinvFull.sliceCols(jMax, 1u, mr);
+        if (colSum > 0.0) {
+            if (vCol.isComplex()) {
+                keel::for_each(vCol.complexDataMut(), M, [colSum](keel::c64 &z) { z /= colSum; });
+            } else {
+                keel::for_each(vCol.doubleDataMut(), M, [colSum](keel::f64 &x) { x /= colSum; });
+            }
+        }
+        outs[1] = numkit::narrowDoubleToSingleIf(vCol, wantSingle, mr);
+    }
 }
 
 void condeig(const Value &a, keel::MutArrayRef<Value> outs, keel::Allocator *mr)

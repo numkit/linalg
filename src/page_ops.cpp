@@ -10,6 +10,7 @@
 #include <keel/linalg.h>
 #include <keel/math.h>
 #include <keel/memory.h>
+#include <keel/ref.h>
 #include <keel/string.h>
 #if defined(NUMKIT_WITH_THREADS)
 #include <keel/thread_pool.h>
@@ -26,6 +27,135 @@
 namespace numkit::linalg {
 
 namespace {
+
+inline Value pageTransposeAny(const Value &x, bool conjugate, keel::Allocator *mr)
+{
+    const ValueType t = x.type();
+    if (t == ValueType::CELL || t == ValueType::STRUCT || t == ValueType::STRING
+        || t == ValueType::FUNC_HANDLE || t == ValueType::OBJECT || t == ValueType::EMPTY)
+        throw Error("pagetranspose: unsupported input type",
+                    0, 0, "pagetranspose", "", "numkit:pagetranspose:badType");
+
+    const auto &d = x.dims();
+    const keel::usize m = d.rows(), n = d.cols();
+    const keel::usize p = (d.ndim() <= 2) ? 1u : d.trailingProduct(2);
+    const Dims outDims = (d.ndim() <= 2) ? Dims(n, m) : d.replaceLeading2(n, m);
+
+    if (t == ValueType::COMPLEX) {
+        auto out = Value::forDimsUninit(outDims, ValueType::COMPLEX, mr);
+        if (m > 0u && n > 0u && p > 0u)
+            keel::linalg::blas::transpose_pages_complex_3d<keel::c64>(
+                x.complexData(), out.complexDataMut(), m, n, p, conjugate);
+        return out;
+    }
+    if (t == ValueType::COMPLEX_SINGLE) {
+        auto out = Value::forDimsUninit(outDims, ValueType::COMPLEX_SINGLE, mr);
+        if (m > 0u && n > 0u && p > 0u)
+            keel::linalg::blas::transpose_pages_complex_3d<keel::c32>(
+                x.complexSingleData(), out.complexSingleDataMut(), m, n, p, conjugate);
+        return out;
+    }
+
+    return Value::transformByElemWidthToDims(x, outDims, mr, [&](auto src, auto dst) {
+        using Elem = typename decltype(src)::ValueType;
+        keel::linalg::blas::transpose_pages_bytes_3d(
+            src.data(), dst.data(), m, n, p, sizeof(Elem));
+    });
+}
+
+template <typename T>
+inline keel::linalg::MatrixTranspose toPageBlasTrans(TranspOp tr) noexcept
+{
+    if (tr == TranspOp::None)
+        return keel::linalg::MatrixTranspose::NoTrans;
+    if constexpr (keel::IsSame<T, keel::c64> || keel::IsSame<T, keel::c32>) {
+        return (tr == TranspOp::CTranspose) ? keel::linalg::MatrixTranspose::ConjTrans
+                                            : keel::linalg::MatrixTranspose::Trans;
+    } else {
+        return keel::linalg::MatrixTranspose::Trans;
+    }
+}
+
+template <typename T> constexpr ValueType pagemtimesElemType();
+template <> constexpr ValueType pagemtimesElemType<keel::f64>() { return ValueType::DOUBLE; }
+template <> constexpr ValueType pagemtimesElemType<keel::f32>() { return ValueType::SINGLE; }
+template <> constexpr ValueType pagemtimesElemType<keel::c64>() { return ValueType::COMPLEX; }
+template <> constexpr ValueType pagemtimesElemType<keel::c32>() { return ValueType::COMPLEX_SINGLE; }
+
+template <typename T>
+Value pagemtimesImpl(const Value &x, TranspOp tx, const Value &y, TranspOp ty, keel::Allocator *mr)
+{
+    const auto &xd = x.dims();
+    const auto &yd = y.dims();
+    const keel::i32 xnd = xd.ndim();
+    const keel::i32 ynd = yd.ndim();
+    if (xnd < 2 || ynd < 2)
+        throw Error("pagemtimes: each input must have at least 2 dimensions",
+                    0, 0, "pagemtimes", "", "numkit:pagemtimes:rank");
+
+    const keel::usize xRowDim = xd.dim(0), xColDim = xd.dim(1);
+    const keel::usize yRowDim = yd.dim(0), yColDim = yd.dim(1);
+
+    const keel::usize M  = (tx == TranspOp::None) ? xRowDim : xColDim;
+    const keel::usize Kx = (tx == TranspOp::None) ? xColDim : xRowDim;
+    const keel::usize Ky = (ty == TranspOp::None) ? yRowDim : yColDim;
+    const keel::usize N  = (ty == TranspOp::None) ? yColDim : yRowDim;
+    if (Kx != Ky)
+        throw Error("pagemtimes: inner matrix dimensions must agree",
+                    0, 0, "pagemtimes", "", "numkit:pagemtimes:innerdim");
+    const keel::usize K = Kx;
+
+    constexpr keel::i32 kMaxNd = Dims::kMaxRank;
+    const keel::i32 xb = keel::max(0, xnd - 2);
+    const keel::i32 yb = keel::max(0, ynd - 2);
+    const keel::i32 outBatchNd = keel::max(xb, yb);
+    keel::usize xBatch[kMaxNd], yBatch[kMaxNd], outBatch[kMaxNd], outDimArr[kMaxNd], idxBuf[kMaxNd];
+    outDimArr[0] = M;
+    outDimArr[1] = N;
+
+    keel::usize batchN = 1u;
+    keel::MutArrayRef<keel::usize> idxRef(idxBuf, keel::as<keel::usize>(outBatchNd));
+    keel::iota(idxRef, keel::usize{0});
+    keel::for_each(idxRef, [&](keel::usize i) {
+        const keel::i32 ii = keel::as<keel::i32>(i);
+        xBatch[i] = (ii < xb) ? xd.dim(2 + ii) : 1u;
+        yBatch[i] = (ii < yb) ? yd.dim(2 + ii) : 1u;
+        if (xBatch[i] != yBatch[i] && xBatch[i] != 1u && yBatch[i] != 1u)
+            throw Error("pagemtimes: batch dimensions must broadcast "
+                        "(each axis must match or be 1)",
+                        0, 0, "pagemtimes", "", "numkit:pagemtimes:dimagree");
+        outBatch[i] = keel::max(xBatch[i], yBatch[i]);
+        batchN *= outBatch[i];
+        outDimArr[2u + i] = outBatch[i];
+    });
+
+    const Dims outDimsObj(outDimArr, 2 + outBatchNd);
+    if (M == 0u || N == 0u || K == 0u || batchN == 0u)
+        return Value::forDims(outDimsObj, pagemtimesElemType<T>(), mr);
+
+    auto z = Value::forDimsUninit(outDimsObj, pagemtimesElemType<T>(), mr);
+    T *zData = z.dataMut<T>();
+
+    keel::ArenaTemp viewScratch = keel::get_scratch(mr);
+    auto getTypedPtr = [&](const Value &v) -> const T * {
+        if constexpr (keel::IsSame<T, keel::c64>) return v.viewComplex(viewScratch).data();
+        else if constexpr (keel::IsSame<T, keel::c32>) return v.viewComplexSingle(viewScratch).data();
+        else if constexpr (keel::IsSame<T, keel::f32>) return v.viewSingle(viewScratch).data();
+        else return v.viewDouble(viewScratch).data();
+    };
+    const T *xp = getTypedPtr(x);
+    const T *yp = getTypedPtr(y);
+    const keel::usize lda = keel::max<keel::usize>(xRowDim, 1u);
+    const keel::usize ldb = keel::max<keel::usize>(yRowDim, 1u);
+    const keel::usize nb = keel::as<keel::usize>(outBatchNd);
+    keel::linalg::blas::gemm_batched_nd<T>(
+        toPageBlasTrans<T>(tx), toPageBlasTrans<T>(ty),
+        M, N, K,
+        xp, lda, keel::ArrayRef<keel::usize>(xBatch, nb),
+        yp, ldb, keel::ArrayRef<keel::usize>(yBatch, nb),
+        zData, M, keel::ArrayRef<keel::usize>(outBatch, nb));
+    return z;
+}
 
 keel::Tuple<keel::usize, keel::usize, keel::usize>
 pageShape(const Value &A, const char *who)
@@ -391,6 +521,61 @@ Value pagelsqminnorm(const Value &a, const Value &b, const Value &tol, keel::All
         keel::MutArrayRef<keel::f64>(out.doubleDataMut(), out.numel()),
         scratch.allocator());
     return numkit::narrowDoubleToSingleIf(out, wantSingle, mr);
+}
+
+Value pagetranspose(const Value &x, keel::Allocator *mr)
+{
+    return pageTransposeAny(x, /*conjugate=*/false, mr);
+}
+
+Value pagectranspose(const Value &x, keel::Allocator *mr)
+{
+    return pageTransposeAny(x, /*conjugate=*/true, mr);
+}
+
+Value pagemtimes(const Value &a, const Value &b, keel::Allocator *mr)
+{
+    return pagemtimes(a, TranspOp::None, b, TranspOp::None, mr);
+}
+
+Value pagemtimes(const Value &x, TranspOp tx, const Value &y, TranspOp ty, keel::Allocator *mr)
+{
+    if (!isFloatType(x.type()) || !isFloatType(y.type()))
+        throw Error("pagemtimes: inputs must be 'single', 'double', or complex",
+                    0, 0, "pagemtimes", "", "numkit:pagemtimes:type");
+    if (x.isComplex() || y.isComplex()) {
+        const bool outSingle = (x.type() == ValueType::COMPLEX_SINGLE || x.type() == ValueType::SINGLE ||
+                                y.type() == ValueType::COMPLEX_SINGLE || y.type() == ValueType::SINGLE);
+        return outSingle ? pagemtimesImpl<keel::c32>(x, tx, y, ty, mr)
+                         : pagemtimesImpl<keel::c64>(x, tx, y, ty, mr);
+    }
+    if (x.type() == ValueType::SINGLE || y.type() == ValueType::SINGLE)
+        return pagemtimesImpl<keel::f32>(x, tx, y, ty, mr);
+    return pagemtimesImpl<keel::f64>(x, tx, y, ty, mr);
+}
+
+Value pagemtimes(const Value &x, const Value &a1, const Value &a2, const Value &a3, keel::Allocator *mr)
+{
+    if (a2.isUnset() && a3.isUnset())
+        return pagemtimes(x, a1, mr);
+    if (!a2.isUnset() && !a3.isUnset()) {
+        auto parseFlag = [](const Value &v) -> TranspOp {
+            if (!v.isText())
+                throw Error("pagemtimes: transpose flag must be a string",
+                            0, 0, "pagemtimes", "", "numkit:pagemtimes:flagType");
+            keel::String s = v.toString();
+            s.to_ascii_lower_in_place();
+            if (s == "none")       return TranspOp::None;
+            if (s == "transpose")  return TranspOp::Transpose;
+            if (s == "ctranspose") return TranspOp::CTranspose;
+            throw Error(keel::format("pagemtimes: invalid transpose flag '{}' "
+                                     "(expected 'none', 'transpose', or 'ctranspose')", s),
+                        0, 0, "pagemtimes", "", "numkit:pagemtimes:invalidFlag");
+        };
+        return pagemtimes(x, parseFlag(a1), a2, parseFlag(a3), mr);
+    }
+    throw Error("pagemtimes: expected 2 or 4 arguments",
+                0, 0, "pagemtimes", "", "numkit:pagemtimes:nargin");
 }
 
 } // namespace numkit::linalg

@@ -85,6 +85,73 @@ Value null(const Value &a, const Value &tol, keel::Allocator *mr)
 {
     argcheck::requireFloat(a, "null", "A", 1);
     argcheck::require2DMatrix(a, "null", "A", 1, "notMatrix");
+    if (tol.isText()) {
+        keel::String s = tol.toString();
+        s.to_ascii_lower_in_place();
+        if (s != "r" && s != "rational")
+            throw Error("null: second argument must be a scalar tolerance or 'r'/'rational'",
+                        0, 0, "null", "", "numkit:null:badOption");
+        const bool wantSingle = detail::isSingleFloat(a);
+        const Value Aw = numkit::widenSingleToDouble(a, mr);
+        const keel::usize n = keel::as<keel::usize>(Aw.dims().dim(1));
+        Value outs2[2];
+        rref(Aw, Value(), keel::MutArrayRef<Value>(outs2, 2u), mr);
+        const Value &R = outs2[0];
+        const Value &jb = outs2[1];
+        const keel::usize r = jb.numel();
+        const keel::usize nFree = (n >= r) ? (n - r) : 0u;
+        if (nFree == 0u)
+            return Value::matrix(n, 0u, wantSingle ? ValueType::SINGLE : ValueType::DOUBLE, mr);
+        keel::ArenaTemp scratch = keel::get_scratch(mr);
+        keel::Array<keel::usize> pivCols(r, scratch.allocator());
+        keel::Array<keel::u8> isPiv(n, keel::u8{0}, scratch.allocator());
+        if (r > 0u) {
+            const keel::ArrayRef<keel::f64> jbv = jb.viewDouble(scratch);
+            keel::Array<keel::usize> rIdx(r, scratch.allocator());
+            keel::iota(rIdx.as_mut_ref(), keel::usize{0});
+            keel::for_each(rIdx.as_ref(), [&](keel::usize i) {
+                const keel::usize pc = keel::as<keel::usize>(jbv[i]) - 1u;
+                pivCols[i] = pc;
+                if (pc < n) isPiv[pc] = 1u;
+            });
+        }
+        keel::Array<keel::usize> freeCols(nFree, scratch.allocator());
+        keel::usize freePos = 0u;
+        keel::Array<keel::usize> cIdx(n, scratch.allocator());
+        keel::iota(cIdx.as_mut_ref(), keel::usize{0});
+        keel::for_each(cIdx.as_ref(), [&](keel::usize j) {
+            if (!isPiv[j] && freePos < nFree) freeCols[freePos++] = j;
+        });
+        const keel::usize rm = keel::as<keel::usize>(R.dims().dim(0));
+        keel::Array<keel::usize> fIdx(nFree, scratch.allocator());
+        keel::iota(fIdx.as_mut_ref(), keel::usize{0});
+        keel::Array<keel::usize> pIdx(r, scratch.allocator());
+        keel::iota(pIdx.as_mut_ref(), keel::usize{0});
+        if (R.isComplex()) {
+            Value Z = Value::complexMatrix(n, nFree, mr);
+            keel::c64 *zd = Z.complexDataMut();
+            const keel::ArrayRef<keel::c64> rd = R.viewComplex(scratch);
+            keel::for_each(fIdx.as_ref(), [&](keel::usize k) {
+                const keel::usize fc = freeCols[k];
+                zd[fc + k * n] = keel::c64(1.0, 0.0);
+                keel::for_each(pIdx.as_ref(), [&](keel::usize i) {
+                    zd[pivCols[i] + k * n] = -rd[i + fc * rm];
+                });
+            });
+            return numkit::narrowDoubleToSingleIf(numkit::narrowComplexIfReal(Z, mr), wantSingle, mr);
+        }
+        Value Z = Value::matrix(n, nFree, ValueType::DOUBLE, mr);
+        keel::f64 *zd = Z.doubleDataMut();
+        const keel::ArrayRef<keel::f64> rd = R.viewDouble(scratch);
+        keel::for_each(fIdx.as_ref(), [&](keel::usize k) {
+            const keel::usize fc = freeCols[k];
+            zd[fc + k * n] = 1.0;
+            keel::for_each(pIdx.as_ref(), [&](keel::usize i) {
+                zd[pivCols[i] + k * n] = -rd[i + fc * rm];
+            });
+        });
+        return numkit::narrowDoubleToSingleIf(Z, wantSingle, mr);
+    }
     const keel::f64 tolVal = tol.isUnset() ? -1.0 : tol.toScalar();
     const bool wantSingle = detail::isSingleFloat(a);
     const Value Aw = numkit::widenSingleToDouble(a, mr);

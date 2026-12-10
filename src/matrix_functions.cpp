@@ -100,7 +100,9 @@ Value expm(const Value &a, keel::Allocator *mr)
     return numkit::narrowDoubleToSingleIf(out, wantSingle, mr);
 }
 
-Value sqrtm(const Value &a, keel::Allocator *mr)
+namespace {
+
+Value sqrtmSingleOut(const Value &a, keel::Allocator *mr)
 {
     argcheck::requireFloat(a, "sqrtm", "A", 1);
     if (a.dims().ndim() != 2)
@@ -142,6 +144,67 @@ Value sqrtm(const Value &a, keel::Allocator *mr)
     return numkit::narrowDoubleToSingleIf(numkit::narrowComplexIfReal(out, mr), wantSingle, mr);
 }
 
+keel::f64 sqrtmRelResidual1(const Value &a, const Value &x, keel::Allocator *mr)
+{
+    const keel::usize n = keel::as<keel::usize>(a.dims().dim(0));
+    if (n == 0u) return 0.0;
+    keel::ArenaTemp scratch = keel::get_scratch(mr);
+    const Value Aw = numkit::widenSingleToDouble(a, scratch.allocator());
+    const Value Xw = numkit::widenSingleToDouble(x, scratch.allocator());
+    const keel::ArrayRef<keel::c64> ac = Aw.viewComplex(scratch);
+    const keel::ArrayRef<keel::c64> xc = Xw.viewComplex(scratch);
+    keel::Array<keel::c64> diff(n * n, scratch.allocator());
+    keel::linalg::blas::gemm(
+        keel::linalg::MatrixTranspose::NoTrans,
+        keel::linalg::MatrixTranspose::NoTrans,
+        n, n, n, keel::c64(1.0, 0.0),
+        xc.data(), n, xc.data(), n,
+        keel::c64(0.0, 0.0), diff.data(), n);
+    keel::vmath::sub(ac.data(), diff.data(), diff.data(), n * n);
+    const keel::f64 nA = keel::linalg::matrix_norm_1(keel::MatRef<keel::c64>(ac, n, n));
+    const keel::f64 nR = keel::linalg::matrix_norm_1(keel::MatRef<keel::c64>(diff.as_ref(), n, n));
+    return nR / keel::max(nA, keel::Limits<keel::f64>::kEpsilon);
+}
+
+Value logmSingleOut(const Value &a, keel::Allocator *mr)
+{
+    argcheck::requireFloat(a, "logm", "A", 1);
+    if (a.dims().ndim() != 2)
+        throw Error("logm: input must be a 2D matrix", 0, 0, "logm", "", "numkit:logm:notMatrix");
+    const keel::usize n = keel::as<keel::usize>(a.dims().dim(0));
+    if (n != keel::as<keel::usize>(a.dims().dim(1)))
+        throw Error("logm: matrix must be square", 0, 0, "logm", "", "numkit:logm:notSquare");
+    const bool wantSingle = detail::isSingleFloat(a);
+    if (n == 0) return Value::matrix(0, 0, wantSingle ? ValueType::SINGLE : ValueType::DOUBLE, mr);
+
+    Value Aw = numkit::widenSingleToDouble(a, mr);
+    keel::ArenaTemp scratch = keel::get_scratch(mr);
+
+    auto out = Value::complexMatrix(n, n, mr);
+    if (!keel::linalg::logm(
+            Aw.viewMatComplex(scratch),
+            keel::MutMatRef<keel::c64>({out.complexDataMut(), n * n}, n, n),
+            mr).is_ok())
+        throw Error("logm: Schur iteration failed to converge", 0, 0, "logm", "", "numkit:logm:noConverge");
+
+    return numkit::narrowDoubleToSingleIf(numkit::narrowComplexIfReal(out, mr), wantSingle, mr);
+}
+
+} // anonymous namespace
+
+void sqrtm(const Value &a, keel::MutArrayRef<Value> outs, keel::Allocator *mr)
+{
+    Value X = sqrtmSingleOut(a, mr);
+    if (!outs.empty()) outs[0] = X;
+    if (outs.size() == 2u) {
+        const bool wantSingle = detail::isSingleFloat(a);
+        outs[1] = numkit::narrowDoubleToSingleIf(Value::scalar(sqrtmRelResidual1(a, X, mr), mr), wantSingle, mr);
+    } else if (outs.size() >= 3u) {
+        outs[1] = Value::scalar(0.0, mr);
+        outs[2] = condest(a, Value(), mr);
+    }
+}
+
 Value sylvester(const Value &a, const Value &b, const Value &c, keel::Allocator *mr)
 {
     keel::ArenaTemp scratch = keel::get_scratch(mr);
@@ -180,8 +243,7 @@ Value sylvester(const Value &a, const Value &b, const Value &c, keel::Allocator 
                                  m, n),
                     0, 0, "sylvester", "", "numkit:sylvester:inputMustBeCompatibleSize");
     if (m == 0 || n == 0)
-        throw Error("sylvester: inputs must have compatible size (empty operand).",
-                    0, 0, "sylvester", "", "numkit:sylvester:inputMustBeCompatibleSize");
+        return Value::matrix(m, n, wantSingle ? ValueType::SINGLE : ValueType::DOUBLE, mr);
 
     const Value Aw = numkit::widenSingleToDouble(a, mr);
     const Value Bw = numkit::widenSingleToDouble(b, mr);
@@ -213,28 +275,11 @@ Value sylvester(const Value &a, const Value &b, const Value &c, keel::Allocator 
     return numkit::narrowDoubleToSingleIf(res, wantSingle, mr);
 }
 
-Value logm(const Value &a, keel::Allocator *mr)
+void logm(const Value &a, keel::MutArrayRef<Value> outs, keel::Allocator *mr)
 {
-    argcheck::requireFloat(a, "logm", "A", 1);
-    if (a.dims().ndim() != 2)
-        throw Error("logm: input must be a 2D matrix", 0, 0, "logm", "", "numkit:logm:notMatrix");
-    const keel::usize n = keel::as<keel::usize>(a.dims().dim(0));
-    if (n != keel::as<keel::usize>(a.dims().dim(1)))
-        throw Error("logm: matrix must be square", 0, 0, "logm", "", "numkit:logm:notSquare");
-    const bool wantSingle = detail::isSingleFloat(a);
-    if (n == 0) return Value::matrix(0, 0, wantSingle ? ValueType::SINGLE : ValueType::DOUBLE, mr);
-
-    Value Aw = numkit::widenSingleToDouble(a, mr);
-    keel::ArenaTemp scratch = keel::get_scratch(mr);
-
-    auto out = Value::complexMatrix(n, n, mr);
-    if (!keel::linalg::logm(
-            Aw.viewMatComplex(scratch),
-            keel::MutMatRef<keel::c64>({out.complexDataMut(), n * n}, n, n),
-            mr).is_ok())
-        throw Error("logm: Schur iteration failed to converge", 0, 0, "logm", "", "numkit:logm:noConverge");
-
-    return numkit::narrowDoubleToSingleIf(numkit::narrowComplexIfReal(out, mr), wantSingle, mr);
+    Value L = logmSingleOut(a, mr);
+    if (!outs.empty()) outs[0] = keel::move(L);
+    if (outs.size() >= 2u) outs[1] = Value::scalar(0.0, mr);
 }
 
 Value expmv(const Value &t, const Value &a, const Value &v, keel::Allocator *mr)
@@ -314,6 +359,13 @@ Value funm(const Value &a, const Value &fn, PluginContext *ctx, keel::Allocator 
         return keel::c64(y.toScalar(), 0.0);
     };
     return funm_eval(a, evalScalarFn, mr);
+}
+
+void funm(const Value &a, const Value &fn, PluginContext *ctx, keel::MutArrayRef<Value> outs, keel::Allocator *mr)
+{
+    Value F = funm(a, fn, ctx, mr);
+    if (!outs.empty()) outs[0] = keel::move(F);
+    if (outs.size() >= 2u) outs[1] = Value::scalar(0.0, mr);
 }
 
 } // namespace numkit::linalg
