@@ -795,18 +795,28 @@ requires (N == 2u)
     Value buf[N]; hess(a, keel::MutArrayRef<Value>(buf, N), mr); return moveValueOut<N>(buf);
 }
 
-/// @brief Schur decomposition (`[U, T] = schur(a)`).
+/// @brief Schur decomposition (`[U, T] = schur(a[, flag])`).
 /// @param a     Square floating-point matrix.
+/// @param flag  Optional form selector (`"real"` or `"complex"`).
 /// @param outs  Output slice (`[T]` or `[U, T]`).
 /// @param mr    Memory resource (`nullptr` for default).
-NUMKIT_LINALG_API void schur(const Value &a, keel::MutArrayRef<Value> outs, keel::Allocator *mr = nullptr);
+NUMKIT_LINALG_API void schur(const Value &a, const Value &flag, keel::MutArrayRef<Value> outs, keel::Allocator *mr = nullptr);
 
 /// @overload
 /// @param a   Square floating-point matrix.
 /// @param mr  Memory resource (`nullptr` for default).
 /// @return    Upper (quasi-)triangular Schur matrix `T`.
 [[nodiscard]] inline Value schur(const Value &a, keel::Allocator *mr = nullptr) {
-    Value out; schur(a, keel::MutArrayRef<Value>(&out, 1u), mr); return out;
+    Value out; schur(a, Value(), keel::MutArrayRef<Value>(&out, 1u), mr); return out;
+}
+
+/// @overload
+/// @param a     Square floating-point matrix.
+/// @param flag  Form selector (`"real"` or `"complex"`).
+/// @param mr    Memory resource (`nullptr` for default).
+/// @return      Upper (quasi-)triangular Schur matrix `T`.
+[[nodiscard]] inline Value schur(const Value &a, const Value &flag, keel::Allocator *mr = nullptr) {
+    Value out; schur(a, flag, keel::MutArrayRef<Value>(&out, 1u), mr); return out;
 }
 
 /// @brief Typed multi-output @ref schur returning `[U, T]`.
@@ -817,7 +827,19 @@ NUMKIT_LINALG_API void schur(const Value &a, keel::MutArrayRef<Value> outs, keel
 template <keel::usize N>
 requires (N == 2u)
 [[nodiscard]] inline ValueOut<N> schur(const Value &a, keel::Allocator *mr = nullptr) {
-    Value buf[N]; schur(a, keel::MutArrayRef<Value>(buf, N), mr); return moveValueOut<N>(buf);
+    Value buf[N]; schur(a, Value(), keel::MutArrayRef<Value>(buf, N), mr); return moveValueOut<N>(buf);
+}
+
+/// @brief Typed multi-output @ref schur with form flag returning `[U, T]`.
+/// @tparam N    Output arity (`2`).
+/// @param a     Square floating-point matrix.
+/// @param flag  Form selector (`"real"` or `"complex"`).
+/// @param mr    Memory resource (`nullptr` for default).
+/// @return      Structured tuple `(U, T)`.
+template <keel::usize N>
+requires (N == 2u)
+[[nodiscard]] inline ValueOut<N> schur(const Value &a, const Value &flag, keel::Allocator *mr = nullptr) {
+    Value buf[N]; schur(a, flag, keel::MutArrayRef<Value>(buf, N), mr); return moveValueOut<N>(buf);
 }
 
 /// @brief Solve continuous Sylvester equation `a * X + X * b = c`.

@@ -101,13 +101,13 @@ void gsvd_full_impl(const Value &A, const Value &B, keel::MutArrayRef<Value> out
     if (Ac.isComplex() || Bc.isComplex()) {
         keel::ArenaTemp scratch = keel::get_scratch(mr);
         auto U = Value::complexMatrix(m, m, mr);
-        auto V = Value::complexMatrix(p, n, mr);
+        auto V = Value::complexMatrix(p, p, mr);
         auto X = Value::complexMatrix(n, n, mr);
         (void)keel::linalg::gsvd_full(
             Ac.viewMatComplex(scratch),
             Bc.viewMatComplex(scratch),
             keel::MutMatRef<keel::c64>({U.complexDataMut(), m * m}, m, m),
-            keel::MutMatRef<keel::c64>({V.complexDataMut(), p * n}, p, n),
+            keel::MutMatRef<keel::c64>({V.complexDataMut(), p * p}, p, p),
             keel::MutMatRef<keel::c64>({X.complexDataMut(), n * n}, n, n),
             keel::MutMatRef<keel::f64>({C.doubleDataMut(), m * n}, m, n),
             keel::MutMatRef<keel::f64>({S_out.doubleDataMut(), p * n}, p, n),
@@ -121,13 +121,13 @@ void gsvd_full_impl(const Value &A, const Value &B, keel::MutArrayRef<Value> out
     }
 
     auto U = Value::matrix(m, m, ValueType::DOUBLE, mr);
-    auto V = Value::matrix(p, n, ValueType::DOUBLE, mr);
+    auto V = Value::matrix(p, p, ValueType::DOUBLE, mr);
     auto X = Value::matrix(n, n, ValueType::DOUBLE, mr);
     (void)keel::linalg::gsvd_full(
         keel::MatRef<keel::f64>({Ac.doubleData(), m * n}, m, n),
         keel::MatRef<keel::f64>({Bc.doubleData(), p * n}, p, n),
         keel::MutMatRef<keel::f64>({U.doubleDataMut(), m * m}, m, m),
-        keel::MutMatRef<keel::f64>({V.doubleDataMut(), p * n}, p, n),
+        keel::MutMatRef<keel::f64>({V.doubleDataMut(), p * p}, p, p),
         keel::MutMatRef<keel::f64>({X.doubleDataMut(), n * n}, n, n),
         keel::MutMatRef<keel::f64>({C.doubleDataMut(), m * n}, m, n),
         keel::MutMatRef<keel::f64>({S_out.doubleDataMut(), p * n}, p, n),

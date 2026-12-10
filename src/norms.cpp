@@ -8,6 +8,7 @@
 #include <keel/memory.h>
 #include <keel/string.h>
 #include <numkit/linalg.hpp>
+#include <numkit/value/sparse_ops.hpp>
 
 #include "linalg_internal.hpp"
 #include <numkit/value/argcheck.hpp>
@@ -138,6 +139,8 @@ Value vecnorm_impl(const Value &A, keel::f64 p, keel::i32 dim, keel::Allocator *
 
 Value norm(const Value &x, const Value &p, keel::Allocator *mr)
 {
+    if (x.isSparse())
+        return Value::scalar(numkit::sparseNorm(x, p), mr);
     if (p.isUnset())
         return detail::norm_value(x, 2.0, mr);
     if (p.isText()) {

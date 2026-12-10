@@ -9,6 +9,7 @@
 #include <keel/ref.h>
 #include <keel/string.h>
 #include <numkit/linalg.hpp>
+#include <numkit/value/sparse_ops.hpp>
 
 #include "linalg_internal.hpp"
 #include <numkit/value/argcheck.hpp>
@@ -87,6 +88,8 @@ Value isdiag(const Value &a, keel::Allocator *mr)
     argcheck::require(a, "isdiag", "A", 1, kMask);
     if (a.dims().ndim() > 2)
         return Value::logicalScalar(false, mr);
+    if (a.isSparse())
+        return Value::logicalScalar(numkit::sparseIsDiag(a), mr);
     return Value::logicalScalar(isbandedImpl(a, 0, 0), mr);
 }
 
@@ -96,6 +99,8 @@ Value istril(const Value &a, keel::Allocator *mr)
     argcheck::require(a, "istril", "A", 1, kMask);
     if (a.dims().ndim() > 2)
         return Value::logicalScalar(false, mr);
+    if (a.isSparse())
+        return Value::logicalScalar(numkit::sparseIsTril(a), mr);
     const keel::i64 R = keel::as<keel::i64>(a.dims().rows());
     return Value::logicalScalar(isbandedImpl(a, R, 0), mr);
 }
@@ -106,6 +111,8 @@ Value istriu(const Value &a, keel::Allocator *mr)
     argcheck::require(a, "istriu", "A", 1, kMask);
     if (a.dims().ndim() > 2)
         return Value::logicalScalar(false, mr);
+    if (a.isSparse())
+        return Value::logicalScalar(numkit::sparseIsTriu(a), mr);
     const keel::i64 C = keel::as<keel::i64>(a.dims().cols());
     return Value::logicalScalar(isbandedImpl(a, 0, C), mr);
 }
@@ -117,6 +124,8 @@ Value issymmetric(const Value &a, const Value &skew_opt, keel::Allocator *mr)
     if (a.dims().ndim() > 2)
         return Value::logicalScalar(false, mr);
     const bool skew = parseSkewOpt(skew_opt, "issymmetric");
+    if (a.isSparse())
+        return Value::logicalScalar(numkit::sparseIsSymmetric(a, skew), mr);
     return Value::logicalScalar(issymmetricImpl(a, skew), mr);
 }
 
@@ -127,6 +136,8 @@ Value ishermitian(const Value &a, const Value &skew_opt, keel::Allocator *mr)
     if (a.dims().ndim() > 2)
         return Value::logicalScalar(false, mr);
     const bool skew = parseSkewOpt(skew_opt, "ishermitian");
+    if (a.isSparse())
+        return Value::logicalScalar(numkit::sparseIsHermitian(a, skew), mr);
     return Value::logicalScalar(ishermitianImpl(a, skew), mr);
 }
 

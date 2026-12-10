@@ -118,7 +118,7 @@ schur_sym(const Value &A, keel::Allocator *mr)
 }
 
 keel::Tuple<Value, Value>
-schur_general(const Value &A, keel::Allocator *mr)
+schur_general_ex(const Value &A, bool forceComplex, keel::Allocator *mr)
 {
     argcheck::requireFloat(A, "schur", "A", 1);
     if (A.dims().ndim() != 2)
@@ -130,21 +130,30 @@ schur_general(const Value &A, keel::Allocator *mr)
                     0, 0, "schur", "", "numkit:schur:notSquare");
     const bool wantSingle = detail::isSingleFloat(A);
     if (n == 0) {
+        const ValueType emptyType = forceComplex
+            ? (wantSingle ? ValueType::COMPLEX_SINGLE : ValueType::COMPLEX)
+            : A.type();
         return keel::make_tuple(
-            Value::matrix(0, 0, A.type(), mr),
-            Value::matrix(0, 0, A.type(), mr));
+            Value::matrix(0, 0, emptyType, mr),
+            Value::matrix(0, 0, emptyType, mr));
     }
     Value Aw = numkit::widenSingleToDouble(A, mr);
-    if (Aw.isComplex()) {
+    if (Aw.isComplex() || forceComplex) {
+        keel::ArenaTemp scratch = keel::get_scratch(mr);
         auto U = Value::complexMatrix(n, n, mr);
         auto T = Value::complexMatrix(n, n, mr);
         if (!keel::linalg::schur_complex(
-                keel::MatRef<keel::c64>({Aw.complexData(), n * n}, n, n),
+                Aw.viewMatComplex(scratch),
                 keel::MutMatRef<keel::c64>({U.complexDataMut(), n * n}, n, n),
                 keel::MutMatRef<keel::c64>({T.complexDataMut(), n * n}, n, n),
                 mr).is_ok()) {
-            throw Error("eig: QR iteration failed to converge",
-                        0, 0, "eig", "", "numkit:eig:qrNoConverge");
+            throw Error("schur: QR iteration failed to converge",
+                        0, 0, "schur", "", "numkit:schur:qrNoConverge");
+        }
+        if (forceComplex) {
+            return keel::make_tuple(
+                numkit::narrowDoubleToSingleIf(U, wantSingle, mr),
+                numkit::narrowDoubleToSingleIf(T, wantSingle, mr));
         }
         return keel::make_tuple(
             numkit::narrowDoubleToSingleIf(numkit::narrowComplexIfReal(U, mr), wantSingle, mr),
@@ -162,6 +171,12 @@ schur_general(const Value &A, keel::Allocator *mr)
         numkit::narrowDoubleToSingleIf(T, wantSingle, mr));
 }
 
+keel::Tuple<Value, Value>
+schur_general(const Value &A, keel::Allocator *mr)
+{
+    return schur_general_ex(A, false, mr);
+}
+
 } // namespace detail
 
 void hess(const Value &a, keel::MutArrayRef<Value> outs, keel::Allocator *mr)
@@ -175,11 +190,33 @@ void hess(const Value &a, keel::MutArrayRef<Value> outs, keel::Allocator *mr)
     }
 }
 
-void schur(const Value &a, keel::MutArrayRef<Value> outs, keel::Allocator *mr)
+void schur(const Value &a, const Value &flag, keel::MutArrayRef<Value> outs, keel::Allocator *mr)
 {
-    auto [U, T] = (!a.isComplex() && detail::isSymmetricApprox(a, 1e-10))
+    bool forceComplex = false;
+    bool explicitReal = false;
+    if (!flag.isUnset()) {
+        if (!flag.isText()) {
+            throw Error("schur: second argument must be 'real' or 'complex'",
+                        0, 0, "schur", "", "numkit:schur:badFlag");
+        }
+        keel::String f = flag.toString();
+        f.to_ascii_lower_in_place();
+        if (f == "complex") {
+            forceComplex = true;
+        } else if (f == "real") {
+            explicitReal = true;
+        } else {
+            throw Error(keel::format("schur: unknown option '{}'; expected 'real' or 'complex'", f),
+                        0, 0, "schur", "", "numkit:schur:badFlag");
+        }
+    }
+    if (explicitReal && a.isComplex()) {
+        throw Error("schur: 'real' flag is not valid for a complex matrix",
+                    0, 0, "schur", "", "numkit:schur:complexRealFlag");
+    }
+    auto [U, T] = (!a.isComplex() && !forceComplex && detail::isSymmetricApprox(a, 1e-10))
         ? detail::schur_sym(a, mr)
-        : detail::schur_general(a, mr);
+        : detail::schur_general_ex(a, forceComplex, mr);
     if (outs.size() >= 2u) {
         outs[0] = keel::move(U);
         outs[1] = keel::move(T);

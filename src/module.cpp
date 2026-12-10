@@ -41,7 +41,7 @@ constexpr BuiltinEntry kLinalgBuiltins[] = {
 
     // Decompositions & factor updates
     entryMulti<"chol", 1u, 3u, 2u, &chol>(),
-    entryMulti<"lu",   1u, 2u, 3u, &lu>(),
+    entryMulti<"lu",   1u, 2u, 4u, &lu>(),
     entryMulti<"qr",   1u, 3u, 3u, &qr>(),
     entryMulti<"svd",  1u, 2u, 3u, &svd>(),
     entry<"cholupdate", &cholupdate, 2u>(),
@@ -68,7 +68,7 @@ constexpr BuiltinEntry kLinalgBuiltins[] = {
     // Eigenvalues, Hessenberg, Schur, Sylvester
     entryMulti<"eig",     1u, 3u, 3u, &eig>(),
     entryMulti<"hess",    1u, 1u, 2u, &hess>(),
-    entryMulti<"schur",   1u, 1u, 2u, &schur>(),
+    entryMulti<"schur",   1u, 2u, 2u, &schur>(),
     entry<"sylvester",    &sylvester>(),
     entryMulti<"cdf2rdf", 2u, 2u, 2u, &cdf2rdf>(),
     entryMulti<"rsf2csf", 2u, 2u, 2u, &rsf2csf>(),

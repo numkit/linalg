@@ -9,6 +9,7 @@
 #include <keel/memory.h>
 #include <keel/vmath.h>
 #include <numkit/linalg.hpp>
+#include <numkit/value/sparse_ops.hpp>
 #include <numkit/value/coercions.hpp>
 
 #include "linalg_internal.hpp"
@@ -224,6 +225,8 @@ Value kron(const Value &a, const Value &b, keel::Allocator *mr)
     if (a.dims().ndim() > 2 || b.dims().ndim() > 2)
         throw Error("kron: inputs must be 2-D.",
                     0, 0, "kron", "", "numkit:kron:TwoDInput");
+    if (a.isSparse() || b.isSparse())
+        return numkit::sparseKron(a, b, mr);
     {
         const bool aInt = isIntegerType(a.type());
         const bool bInt = isIntegerType(b.type());

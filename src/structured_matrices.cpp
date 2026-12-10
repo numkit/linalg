@@ -12,6 +12,7 @@
 #include <keel/ref.h>
 #include <keel/string.h>
 #include <numkit/linalg.hpp>
+#include <numkit/value/sparse_ops.hpp>
 #include <numkit/value/coercions.hpp>
 
 #include "linalg_internal.hpp"
@@ -54,6 +55,8 @@ inline Value trilTriuImpl(const Value &x, keel::i32 k, bool isLower, const char 
     if (dd.ndim() > Dims::kMaxRank)
         throw Error(keel::format("{}: rank exceeds 32", fn),
                     0, 0, fn, "", keel::format("numkit:{}:tooManyDims", fn));
+    if (x.isSparse())
+        return isLower ? numkit::sparseTril(x, k, mr) : numkit::sparseTriu(x, k, mr);
 
     const keel::usize R = dd.rows(), C = dd.cols();
     return Value::transformByElemWidthToDims(x, dd, mr, [&](auto src, auto dst) {
@@ -238,6 +241,8 @@ Value diag(const Value &x, keel::i32 k, keel::Allocator *mr)
         t == ValueType::STRUCT || t == ValueType::FUNC_HANDLE || t == ValueType::OBJECT)
         throw Error("diag: inputs must be numeric, char, or logical",
                     0, 0, "diag", "", "numkit:diag:badType");
+    if (x.isSparse())
+        return numkit::sparseDiag(x, k, mr);
 
     const keel::usize ak = keel::as<keel::usize>(k < 0 ? -keel::as<keel::i64>(k) : keel::as<keel::i64>(k));
     if (x.dims().isVector()) {

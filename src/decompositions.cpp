@@ -13,6 +13,7 @@
 #include <keel/string.h>
 #include <keel/tuple.h>
 #include <numkit/linalg.hpp>
+#include <numkit/value/sparse_ops.hpp>
 
 #include "linalg_internal.hpp"
 #include <numkit/value/argcheck.hpp>
@@ -135,10 +136,6 @@ qr_decompose(const Value &A, keel::Allocator *mr)
                     0, 0, "qr", "", "numkit:qr:notMatrix");
     const keel::usize m = keel::as<keel::usize>(A.dims().dim(0));
     const keel::usize n = keel::as<keel::usize>(A.dims().dim(1));
-    if (m < n)
-        throw Error("qr: number of rows must be >= number of columns "
-                    "(wide matrices via row-pivoted QR are deferred)",
-                    0, 0, "qr", "", "numkit:qr:wide");
     const bool wantSingle = detail::isSingleFloat(A);
     if (n == 0) {
         auto Q = Value::eye(m, ValueType::DOUBLE, mr);
@@ -180,9 +177,6 @@ Value qr_R_only(const Value &A, keel::Allocator *mr)
                     0, 0, "qr", "", "numkit:qr:notMatrix");
     const keel::usize m = keel::as<keel::usize>(A.dims().dim(0));
     const keel::usize n = keel::as<keel::usize>(A.dims().dim(1));
-    if (m < n)
-        throw Error("qr: number of rows must be >= number of columns",
-                    0, 0, "qr", "", "numkit:qr:wide");
     const bool wantSingle = detail::isSingleFloat(A);
     if (n == 0)
         return Value::matrix(m, 0, wantSingle ? ValueType::SINGLE : ValueType::DOUBLE, mr);
@@ -215,10 +209,6 @@ qr_pivoted(const Value &A, keel::Array<keel::usize> &perm,
                     0, 0, "qr", "", "numkit:qr:notMatrix");
     const keel::usize m = keel::as<keel::usize>(A.dims().dim(0));
     const keel::usize n = keel::as<keel::usize>(A.dims().dim(1));
-    if (m < n)
-        throw Error("qr: number of rows must be >= number of columns "
-                    "(wide matrices via row-pivoted QR are deferred)",
-                    0, 0, "qr", "", "numkit:qr:wide");
     const bool wantSingle = detail::isSingleFloat(A);
     perm.assign(n, 0);
     if (n == 0) {
@@ -360,6 +350,21 @@ void chol(const Value &a, const Value &opt1, const Value &opt2,
         return;
     }
 
+    if (a.isSparse()) {
+        keel::usize failPos = 0u;
+        Value R = numkit::sparseChol(a, lower, failPos, mr);
+        if (failPos != 0u) {
+            if (outs.size() < 2u)
+                throw Error("chol: matrix is not positive-definite", 0, 0, "chol", "", "numkit:chol:notPosDef");
+            outs[0] = R;
+            outs[1] = Value::scalar(keel::as<keel::f64>(failPos), mr);
+            return;
+        }
+        if (!outs.empty()) outs[0] = keel::move(R);
+        if (outs.size() >= 2u) outs[1] = Value::scalar(0.0, mr);
+        return;
+    }
+
     const bool wantSingle = detail::isSingleFloat(a);
     const Value Aw = numkit::widenSingleToDouble(a, mr);
 
@@ -452,6 +457,18 @@ void lu(const Value &a, const Value &opt,
                         0, 0, "lu", "", "numkit:lu:badOption");
     }
 
+    if (a.isSparse()) {
+        if (outs.size() >= 2u) {
+            Value pOut, qOut;
+            numkit::sparseLu(a, outs.size(), outs[0], outs[1], pOut, qOut, vectorP, mr);
+            if (outs.size() >= 3u) outs[2] = keel::move(pOut);
+            if (outs.size() >= 4u) outs[3] = keel::move(qOut);
+        } else if (!outs.empty()) {
+            outs[0] = detail::lu_combined(a.toFull(mr), mr);
+        }
+        return;
+    }
+
     if (outs.size() >= 2u) {
         auto [L, U, P] = detail::lu_decompose(a, mr);
         outs[0] = keel::move(L);
@@ -490,6 +507,22 @@ void qr(const Value &a, const Value &opt1, const Value &opt2,
     parseOpt(opt1);
     parseOpt(opt2);
 
+    if (a.isSparse()) {
+        Value qOut, rOut, eOut;
+        numkit::sparseQr(a, outs.size(), qOut, rOut, eOut, vectorP, econ, mr);
+        if (outs.size() >= 3u) {
+            outs[0] = keel::move(qOut);
+            outs[1] = keel::move(rOut);
+            outs[2] = keel::move(eOut);
+        } else if (outs.size() >= 2u) {
+            outs[0] = keel::move(qOut);
+            outs[1] = keel::move(rOut);
+        } else if (!outs.empty()) {
+            outs[0] = keel::move(qOut);
+        }
+        return;
+    }
+
     const keel::usize m = a.dims().rows(), n = a.dims().cols();
     if (outs.size() >= 3u) {
         keel::ArenaTemp scratch = keel::get_scratch(mr);
@@ -504,6 +537,18 @@ void qr(const Value &a, const Value &opt1, const Value &opt2,
         outs[0] = keel::move(Q);
         outs[1] = keel::move(R);
         outs[2] = Value::fromPerm0(perm.as_ref(), !vectorP, detail::isSingleFloat(a), mr);
+        return;
+    }
+
+    if (a.isSparse()) {
+        if (outs.size() >= 2u) {
+            Value pOut, qOut;
+            numkit::sparseLu(a, outs.size(), outs[0], outs[1], pOut, qOut, vectorP, mr);
+            if (outs.size() >= 3u) outs[2] = keel::move(pOut);
+            if (outs.size() >= 4u) outs[3] = keel::move(qOut);
+        } else if (!outs.empty()) {
+            outs[0] = detail::lu_combined(a.toFull(mr), mr);
+        }
         return;
     }
 

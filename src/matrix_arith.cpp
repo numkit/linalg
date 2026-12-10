@@ -13,6 +13,7 @@
 #include <keel/ref.h>
 #include <keel/vmath.h>
 #include <numkit/linalg.hpp>
+#include <numkit/value/sparse_ops.hpp>
 #include <numkit/math.hpp>
 #include <numkit/sys/plugin.hpp>
 
@@ -116,10 +117,10 @@ Value matrixSolve(const Value &a, const Value &b, const char *opname, keel::Allo
     if (bm != m)
         throw Error(keel::format("{}: matrix dimensions must agree", opname),
                     0, 0, opname, "", keel::format("numkit:{}:dim", opname));
-    if (m < n)
-        throw Error(keel::format("{}: underdetermined (wide A, m<n) not yet supported", opname),
-                    0, 0, opname, "",
-                    keel::format("numkit:{}:wide", opname));
+
+    if (m == 0 || n == 0 || k == 0) {
+        return Value::matrix(n, k, (a.isComplex() || b.isComplex()) ? ValueType::COMPLEX : ValueType::DOUBLE, mr);
+    }
 
     keel::ArenaTemp arena = keel::get_scratch(mr);
 
@@ -207,6 +208,16 @@ Value mtimesTransposed(const Value &a, keel::u8 transA, const Value &b, keel::u8
                        keel::Allocator *mr)
 {
     keel::Allocator *p = mr;
+
+    if (a.isSparse() || b.isSparse()) {
+        Value ta = (transA != 0u)
+            ? (a.isSparse() ? numkit::sparseTranspose(a, transA == 2u, p) : applyExplicitTransposeIfNeeded(a, transA, p))
+            : a;
+        Value tb = (transB != 0u)
+            ? (b.isSparse() ? numkit::sparseTranspose(b, transB == 2u, p) : applyExplicitTransposeIfNeeded(b, transB, p))
+            : b;
+        return numkit::sparseMtimes(ta, tb, p);
+    }
 
     if (a.type() == ValueType::LOGICAL || b.type() == ValueType::LOGICAL)
         return mtimesTransposed(a.isLogical() ? numkit::toDoubleArray(a, p) : a, transA,
@@ -415,6 +426,8 @@ Value mtimes(const Value &a, const Value &b, keel::Allocator *mr)
 Value mrdivide(const Value &a, const Value &b, keel::Allocator *mr)
 {
     keel::Allocator *p = mr;
+    if (a.isSparse() || b.isSparse())
+        return numkit::sparseMrdivide(a, b, p);
     if (a.isEmpty() || b.isEmpty())
         return numkit::emptyArithResult(a, b, p);
     argcheck::require(a, "mrdivide", "A", 1, argcheck::kNumericLogicalChar);
@@ -451,6 +464,8 @@ Value mrdivide(const Value &a, const Value &b, keel::Allocator *mr)
 Value mldivide(const Value &a, const Value &b, keel::Allocator *mr)
 {
     keel::Allocator *p = mr;
+    if (a.isSparse() || b.isSparse())
+        return numkit::sparseMldivide(a, b, p);
     if (a.isEmpty() || b.isEmpty())
         return numkit::emptyArithResult(a, b, p);
     argcheck::require(a, "mldivide", "A", 1, argcheck::kNumericLogicalChar);
@@ -497,6 +512,8 @@ Value mpower(const Value &a, const Value &b, keel::Allocator *mr)
         return mpower(a.isChar() ? numkit::toDoubleArray(a, p) : a,
                       b.isChar() ? numkit::toDoubleArray(b, p) : b, p);
     if (a.isScalar() && b.isScalar()) {
+        if (numkit::isIntegerType(a.type()) || numkit::isIntegerType(b.type()))
+            return numkit::math::elementPower(a, b, p);
         if (a.isComplex() || b.isComplex()) {
             const bool outSingle = (a.type() == ValueType::COMPLEX_SINGLE || a.type() == ValueType::SINGLE ||
                                     b.type() == ValueType::COMPLEX_SINGLE || b.type() == ValueType::SINGLE);
@@ -514,6 +531,11 @@ Value mpower(const Value &a, const Value &b, keel::Allocator *mr)
                                                   keel::as<keel::f32>(res.imag()), p);
             return Value::complexScalar(res, p);
         }
+        if (a.type() == ValueType::SINGLE || b.type() == ValueType::SINGLE) {
+            Value r = Value::matrixUninit(1u, 1u, ValueType::SINGLE, p);
+            r.singleDataMut()[0] = keel::as<keel::f32>(keel::pow(base, e));
+            return r;
+        }
         return Value::scalar(keel::pow(base, e), p);
     }
     if (b.isScalar() && !a.isScalar()
@@ -529,7 +551,7 @@ Value mpower(const Value &a, const Value &b, keel::Allocator *mr)
             const keel::i64 n = keel::as<keel::i64>(bs);
             const bool eyeSingle = (a.type() == ValueType::SINGLE && !a.isComplex());
             if (n == 0)
-                return makeIdentityMat(r, eyeSingle, p);
+                return a.isSparse() ? numkit::sparseEye(r, r, p) : makeIdentityMat(r, eyeSingle, p);
             const keel::u64 expAbs = keel::as<keel::u64>(n > 0 ? n : -n);
             Value acc = matpowPosInt(a, expAbs, p);
             if (n < 0)
