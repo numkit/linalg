@@ -236,24 +236,24 @@ eig_generalized_VDW(const Value &A, const Value &B, bool forceQz, bool wantW, Va
     keel::c64 *Vd = Vout.complexDataMut();
 
     keel::Array<keel::c64> evals(n, scratch.allocator());
-    (void)keel::linalg::qz_complex_eigenvectors(
+    keel::discard(keel::linalg::qz_complex_eigenvectors(
         keel::MatRef<keel::c64>(AAc.as_ref(), n, n),
         keel::MatRef<keel::c64>(BBc.as_ref(), n, n),
         keel::MatRef<keel::c64>(Zc.as_ref(), n, n),
         keel::MutMatRef<keel::c64>({Vd, n * n}, n, n),
         keel::MutArrayRef<keel::c64>(evals.data(), n),
-        mr);
+        mr));
     Value Dout = Value::fromDiag(evals.as_ref(), n, n, ValueType::COMPLEX, mr);
     keel::c64 *Dd = Dout.complexDataMut();
 
     if (wantW && wOut) {
         auto Wout = Value::complexMatrix(n, n, mr);
-        (void)keel::linalg::qz_complex_left_eigenvectors(
+        keel::discard(keel::linalg::qz_complex_left_eigenvectors(
             keel::MatRef<keel::c64>(AAc.as_ref(), n, n),
             keel::MatRef<keel::c64>(BBc.as_ref(), n, n),
             keel::MatRef<keel::c64>(Qc.as_ref(), n, n),
             keel::MutMatRef<keel::c64>({Wout.complexDataMut(), n * n}, n, n),
-            mr);
+            mr));
         *wOut = numkit::narrowDoubleToSingleIf(numkit::narrowComplexIfReal(Wout, mr), wantSingle, mr);
     }
 
@@ -320,8 +320,8 @@ Value eig_general_values(const Value &A, keel::Allocator *mr)
     if (T.isComplex()) {
         T.diagCol(scratch.allocator()).copyAsComplex({o, n});
     } else {
-        (void)keel::linalg::schur_quasi_tri_eigvals(
-            {{T.doubleData(), n * n}, n, n}, {o, n}, 0.0);
+        keel::discard(keel::linalg::schur_quasi_tri_eigvals(
+            {{T.doubleData(), n * n}, n, n}, {o, n}, 0.0));
     }
     return numkit::narrowDoubleToSingleIf(numkit::narrowComplexIfReal(out, mr), wantSingle, mr);
 }
@@ -372,11 +372,11 @@ eig_symmetric(const Value &A, keel::Allocator *mr)
     keel::Array<keel::f64> evals(n, scratch.allocator());
 
     auto Vout = Value::matrix(n, n, ValueType::DOUBLE, mr);
-    (void)keel::linalg::eig_sym(
+    keel::discard(keel::linalg::eig_sym(
         keel::MatRef<keel::f64>({Aw.doubleData(), n * n}, n, n),
         keel::MutMatRef<keel::f64>({Vout.doubleDataMut(), n * n}, n, n),
         keel::MutArrayRef<keel::f64>(evals.data(), n),
-        mr);
+        mr));
 
     auto Dout = Value::fromDiag(evals.as_ref(), n, n, ValueType::DOUBLE, mr);
 
@@ -392,7 +392,7 @@ Value eig_values(const Value &A, keel::Allocator *mr)
         return Value::matrix(0u, 1u, wantSingle ? ValueType::SINGLE : ValueType::DOUBLE, mr);
     Value Aw = numkit::widenSingleToDouble(A, mr);
     auto [V, D] = eig_symmetric(Aw, mr);
-    (void)V;
+    keel::unused(V);
     return numkit::narrowDoubleToSingleIf(D.diagCol(mr), wantSingle, mr);
 }
 
@@ -405,7 +405,7 @@ eig_generalized_VD(const Value &A, const Value &B, keel::Allocator *mr)
 Value eig_generalized_values(const Value &A, const Value &B, keel::Allocator *mr)
 {
     auto [V, D] = eig_generalized_VD(A, B, mr);
-    (void)V;
+    keel::unused(V);
     return D.diagCol(mr);
 }
 
@@ -475,12 +475,12 @@ Value polyOfMatrix(const Value &a, keel::Allocator *mr)
 
     if (!a.isComplex()) {
         auto out = Value::matrixUninit(1, n + 1, ValueType::DOUBLE, mr);
-        (void)stem::poly::from_roots_into(evView, {out.doubleDataMut(), n + 1}, scratch.allocator());
+        keel::discard(stem::poly::from_roots_into(evView, {out.doubleDataMut(), n + 1}, scratch.allocator()));
         return numkit::narrowDoubleToSingleIf(out, wantSingle, mr);
     }
 
     auto out = Value::matrixUninit(1, n + 1, ValueType::COMPLEX, mr);
-    (void)stem::poly::from_roots_into(evView, {out.complexDataMut(), n + 1});
+    keel::discard(stem::poly::from_roots_into(evView, {out.complexDataMut(), n + 1}));
     return numkit::narrowComplexIfReal(numkit::narrowDoubleToSingleIf(out, wantSingle, mr), mr);
 }
 
@@ -534,13 +534,13 @@ void eig(const Value &a, const Value &opt1, const Value &opt2, const Value &opt3
         }
         if (wantMatrix) {
             auto [V, D] = eig_generalized_VDW(a, *B, forceQz, false, nullptr, mr);
-            (void)V;
+            keel::unused(V);
             if (!outs.empty()) outs[0] = keel::move(D);
             return;
         }
         if (!outs.empty()) {
             auto [V, D] = eig_generalized_VDW(a, *B, forceQz, false, nullptr, mr);
-            (void)V;
+            keel::unused(V);
             outs[0] = (D.dims().rows() == 0u && D.dims().cols() == 0u)
                 ? Value::matrix(0u, 1u, D.type(), mr)
                 : D.diagCol(mr);
@@ -560,7 +560,7 @@ void eig(const Value &a, const Value &opt1, const Value &opt2, const Value &opt3
     }
     if (wantMatrix) {
         auto [V, D] = eigVDAutoW(a, false, nullptr, mr);
-        (void)V;
+        keel::unused(V);
         if (!outs.empty()) outs[0] = numkit::narrowDoubleToSingleIf(D, wantSingle, mr);
         return;
     }

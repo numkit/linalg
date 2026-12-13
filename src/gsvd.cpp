@@ -45,17 +45,17 @@ Value gsvd_values(const Value &A, const Value &B, keel::Allocator *mr)
 
     if (Ac.isComplex() || Bc.isComplex()) {
         keel::ArenaTemp scratch = keel::get_scratch(mr);
-        (void)keel::linalg::gsvd_values(
+        keel::discard(keel::linalg::gsvd_values(
             Ac.viewMatComplex(scratch),
             Bc.viewMatComplex(scratch),
             keel::MutArrayRef<keel::f64>(sigmas.doubleDataMut(), num_vals),
-            mr);
+            mr));
     } else {
-        (void)keel::linalg::gsvd_values(
+        keel::discard(keel::linalg::gsvd_values(
             keel::MatRef<keel::f64>({Ac.doubleData(), m * n}, m, n),
             keel::MatRef<keel::f64>({Bc.doubleData(), p * n}, p, n),
             keel::MutArrayRef<keel::f64>(sigmas.doubleDataMut(), num_vals),
-            mr);
+            mr));
     }
 
     return numkit::narrowDoubleToSingleIf(sigmas, wantSingle, mr);
@@ -117,7 +117,7 @@ void gsvd_full_impl(const Value &A, const Value &B, bool econ, keel::MutArrayRef
         auto U = Value::complexMatrix(m, m, mr);
         auto V = Value::complexMatrix(p, p, mr);
         auto X = Value::complexMatrix(n, n, mr);
-        (void)keel::linalg::gsvd_full(
+        keel::discard(keel::linalg::gsvd_full(
             Ac.viewMatComplex(scratch),
             Bc.viewMatComplex(scratch),
             keel::MutMatRef<keel::c64>({U.complexDataMut(), m * m}, m, m),
@@ -125,7 +125,7 @@ void gsvd_full_impl(const Value &A, const Value &B, bool econ, keel::MutArrayRef
             keel::MutMatRef<keel::c64>({X.complexDataMut(), n * n}, n, n),
             keel::MutMatRef<keel::f64>({C.doubleDataMut(), m * n}, m, n),
             keel::MutMatRef<keel::f64>({S_out.doubleDataMut(), p * n}, p, n),
-            mr);
+            mr));
         sliceEcon(numkit::narrowDoubleToSingleIf(numkit::narrowComplexIfReal(U, mr), wantSingle, mr),
                   numkit::narrowDoubleToSingleIf(numkit::narrowComplexIfReal(V, mr), wantSingle, mr),
                   numkit::narrowDoubleToSingleIf(numkit::narrowComplexIfReal(X, mr), wantSingle, mr),
@@ -137,7 +137,7 @@ void gsvd_full_impl(const Value &A, const Value &B, bool econ, keel::MutArrayRef
     auto U = Value::matrix(m, m, ValueType::DOUBLE, mr);
     auto V = Value::matrix(p, p, ValueType::DOUBLE, mr);
     auto X = Value::matrix(n, n, ValueType::DOUBLE, mr);
-    (void)keel::linalg::gsvd_full(
+    keel::discard(keel::linalg::gsvd_full(
         keel::MatRef<keel::f64>({Ac.doubleData(), m * n}, m, n),
         keel::MatRef<keel::f64>({Bc.doubleData(), p * n}, p, n),
         keel::MutMatRef<keel::f64>({U.doubleDataMut(), m * m}, m, m),
@@ -145,7 +145,7 @@ void gsvd_full_impl(const Value &A, const Value &B, bool econ, keel::MutArrayRef
         keel::MutMatRef<keel::f64>({X.doubleDataMut(), n * n}, n, n),
         keel::MutMatRef<keel::f64>({C.doubleDataMut(), m * n}, m, n),
         keel::MutMatRef<keel::f64>({S_out.doubleDataMut(), p * n}, p, n),
-        mr);
+        mr));
     sliceEcon(numkit::narrowDoubleToSingleIf(U, wantSingle, mr),
               numkit::narrowDoubleToSingleIf(V, wantSingle, mr),
               numkit::narrowDoubleToSingleIf(X, wantSingle, mr),

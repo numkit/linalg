@@ -169,7 +169,7 @@ Value eigs_gen_values_impl(const Value &A, const Value &B, keel::usize k,
                            const Value &sigma, keel::Allocator *mr)
 {
     auto [V, D] = eigs_gen_vd_impl(A, B, k, sigma, mr);
-    (void)V;
+    keel::unused(V);
     return D.diagCol(mr);
 }
 
@@ -228,7 +228,7 @@ void eigs(const Value &a, keel::ArrayRef<Value> opts,
 void svds(const Value &a, const Value &k_val, const Value &sigma, const Value &opts,
           keel::MutArrayRef<Value> outs, keel::Allocator *mr)
 {
-    (void)opts;
+    keel::unused(opts);
     const Value Ad = a.isSparse() ? SparseValueAccess::toFull(a, mr) : a;
     argcheck::requireFloat(Ad, "svds", "A", 1);
     if (Ad.dims().ndim() != 2)

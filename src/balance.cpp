@@ -56,18 +56,18 @@ void balance(const Value &a, const Value &opt, keel::MutArrayRef<Value> outs, ke
 
         if (Aw.isComplex()) {
             keel::copy(Aw.complexData(), Aw.complexData() + n * n, B.complexDataMut());
-            (void)keel::linalg::balance_matrix(
+            keel::discard(keel::linalg::balance_matrix(
                 !noperm,
                 keel::MutMatRef<keel::c64>({B.complexDataMut(), n * n}, n, n),
                 keel::MutArrayRef<keel::f64>(d.data(), n),
-                keel::MutArrayRef<keel::usize>(perm.data(), n));
+                keel::MutArrayRef<keel::usize>(perm.data(), n)));
         } else {
             keel::copy(Aw.doubleData(), Aw.doubleData() + n * n, B.doubleDataMut());
-            (void)keel::linalg::balance_matrix(
+            keel::discard(keel::linalg::balance_matrix(
                 !noperm,
                 keel::MutMatRef<keel::f64>({B.doubleDataMut(), n * n}, n, n),
                 keel::MutArrayRef<keel::f64>(d.data(), n),
-                keel::MutArrayRef<keel::usize>(perm.data(), n));
+                keel::MutArrayRef<keel::usize>(perm.data(), n)));
         }
 
         perm_col = Value::fromIndices0Based(perm.as_ref(), /*asRow=*/false, mr);

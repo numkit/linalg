@@ -42,22 +42,22 @@ lu_decompose_impl(const Value &A, keel::Allocator *mr)
     if (m >= n) {
         if (!keel::linalg::lu_factor(luRef, pivRef).is_ok()) {
             keel::copy(src, src + m * n, LU.begin());
-            (void)keel::linalg::lu_factor_general(luRef, pivRef);
+            keel::discard(keel::linalg::lu_factor_general(luRef, pivRef));
         }
     } else {
-        (void)keel::linalg::lu_factor_general(luRef, pivRef);
+        keel::discard(keel::linalg::lu_factor_general(luRef, pivRef));
     }
 
     Value Lout = Value::matrixTyped<T>(m, k, mr);
     Value Uout = Value::matrixTyped<T>(k, n, mr);
     Value Pout = Value::matrix(m, m, ValueType::DOUBLE, mr);
-    (void)keel::linalg::lu_unpack(
+    keel::discard(keel::linalg::lu_unpack(
         keel::MatRef<T>({LU.data(), m * n}, m, n),
         keel::ArrayRef<keel::i32>(piv.data(), piv.size()),
         Lout.mutMatRef<T>(),
         Uout.mutMatRef<T>(),
         Pout.mutMatRef<keel::f64>(),
-        scratch.allocator());
+        scratch.allocator()));
 
     return keel::make_tuple(numkit::narrowComplexIfReal(Lout, mr), numkit::narrowComplexIfReal(Uout, mr), keel::move(Pout));
 }
@@ -79,10 +79,10 @@ Value lu_combined_impl(const Value &A, keel::Allocator *mr)
     if (m >= n) {
         if (!keel::linalg::lu_factor(luRef, pivRef).is_ok()) {
             keel::copy(src, src + m * n, LU);
-            (void)keel::linalg::lu_factor_general(luRef, pivRef);
+            keel::discard(keel::linalg::lu_factor_general(luRef, pivRef));
         }
     } else {
-        (void)keel::linalg::lu_factor_general(luRef, pivRef);
+        keel::discard(keel::linalg::lu_factor_general(luRef, pivRef));
     }
     return numkit::narrowComplexIfReal(out, mr);
 }
@@ -149,22 +149,22 @@ qr_decompose(const Value &A, keel::Allocator *mr)
     if (Aw.isComplex()) {
         auto Q = Value::complexMatrix(m, m, mr);
         auto R = Value::complexMatrix(m, n, mr);
-        (void)keel::linalg::qr_householder(
+        keel::discard(keel::linalg::qr_householder(
             keel::MatRef<keel::c64>({Aw.complexData(), m * n}, m, n),
             keel::MutMatRef<keel::c64>({Q.complexDataMut(), m * m}, m, m),
             keel::MutMatRef<keel::c64>({R.complexDataMut(), m * n}, m, n),
-            mr);
+            mr));
         return keel::make_tuple(
             numkit::narrowDoubleToSingleIf(numkit::narrowComplexIfReal(Q, mr), wantSingle, mr),
             numkit::narrowDoubleToSingleIf(numkit::narrowComplexIfReal(R, mr), wantSingle, mr));
     }
     auto Q = Value::matrix(m, m, ValueType::DOUBLE, mr);
     auto R = Value::matrix(m, n, ValueType::DOUBLE, mr);
-    (void)keel::linalg::qr_householder(
+    keel::discard(keel::linalg::qr_householder(
         keel::MatRef<keel::f64>({Aw.doubleData(), m * n}, m, n),
         keel::MutMatRef<keel::f64>({Q.doubleDataMut(), m * m}, m, m),
         keel::MutMatRef<keel::f64>({R.doubleDataMut(), m * n}, m, n),
-        mr);
+        mr));
     return keel::make_tuple(
         numkit::narrowDoubleToSingleIf(Q, wantSingle, mr),
         numkit::narrowDoubleToSingleIf(R, wantSingle, mr));
@@ -184,19 +184,19 @@ Value qr_R_only(const Value &A, keel::Allocator *mr)
     const Value Aw = numkit::widenSingleToDouble(A, mr);
     if (Aw.isComplex()) {
         auto R = Value::complexMatrix(m, n, mr);
-        (void)keel::linalg::qr_householder(
+        keel::discard(keel::linalg::qr_householder(
             keel::MatRef<keel::c64>({Aw.complexData(), m * n}, m, n),
             keel::MutMatRef<keel::c64>{},
             keel::MutMatRef<keel::c64>({R.complexDataMut(), m * n}, m, n),
-            mr);
+            mr));
         return numkit::narrowDoubleToSingleIf(numkit::narrowComplexIfReal(R, mr), wantSingle, mr);
     }
     auto R = Value::matrix(m, n, ValueType::DOUBLE, mr);
-    (void)keel::linalg::qr_householder(
+    keel::discard(keel::linalg::qr_householder(
         keel::MatRef<keel::f64>({Aw.doubleData(), m * n}, m, n),
         keel::MutMatRef<keel::f64>{},
         keel::MutMatRef<keel::f64>({R.doubleDataMut(), m * n}, m, n),
-        mr);
+        mr));
     return numkit::narrowDoubleToSingleIf(R, wantSingle, mr);
 }
 
@@ -223,24 +223,24 @@ qr_pivoted(const Value &A, keel::Array<keel::usize> &perm,
     if (Aw.isComplex()) {
         auto Q = Value::complexMatrix(m, m, mr);
         auto R = Value::complexMatrix(m, n, mr);
-        (void)keel::linalg::qr_pivoted(
+        keel::discard(keel::linalg::qr_pivoted(
             keel::MatRef<keel::c64>({Aw.complexData(), m * n}, m, n),
             keel::MutMatRef<keel::c64>({Q.complexDataMut(), m * m}, m, m),
             keel::MutMatRef<keel::c64>({R.complexDataMut(), m * n}, m, n),
             keel::MutArrayRef<keel::usize>(perm.data(), n),
-            mr);
+            mr));
         return keel::make_tuple(
             numkit::narrowDoubleToSingleIf(numkit::narrowComplexIfReal(Q, mr), wantSingle, mr),
             numkit::narrowDoubleToSingleIf(numkit::narrowComplexIfReal(R, mr), wantSingle, mr));
     }
     auto Q = Value::matrix(m, m, ValueType::DOUBLE, mr);
     auto R = Value::matrix(m, n, ValueType::DOUBLE, mr);
-    (void)keel::linalg::qr_pivoted(
+    keel::discard(keel::linalg::qr_pivoted(
         keel::MatRef<keel::f64>({Aw.doubleData(), m * n}, m, n),
         keel::MutMatRef<keel::f64>({Q.doubleDataMut(), m * m}, m, m),
         keel::MutMatRef<keel::f64>({R.doubleDataMut(), m * n}, m, n),
         keel::MutArrayRef<keel::usize>(perm.data(), n),
-        mr);
+        mr));
     return keel::make_tuple(
         numkit::narrowDoubleToSingleIf(Q, wantSingle, mr),
         numkit::narrowDoubleToSingleIf(R, wantSingle, mr));
@@ -272,12 +272,12 @@ svd_decompose(const Value &A, keel::Allocator *mr)
     if (Aw.isComplex()) {
         auto Uout = Value::complexMatrix(m_in, m_in, mr);
         auto Vout = Value::complexMatrix(n_in, n_in, mr);
-        (void)keel::linalg::svd_full(
+        keel::discard(keel::linalg::svd_full(
             keel::MatRef<keel::c64>({Aw.complexData(), m_in * n_in}, m_in, n_in),
             keel::MutMatRef<keel::c64>({Uout.complexDataMut(), m_in * m_in}, m_in, m_in),
             keel::MutArrayRef<keel::f64>(sigma.data(), k),
             keel::MutMatRef<keel::c64>({Vout.complexDataMut(), n_in * n_in}, n_in, n_in),
-            mr);
+            mr));
         auto Sout = Value::fromDiagRect(sigma.as_ref(), m_in, n_in, mr);
         return keel::make_tuple(
             numkit::narrowDoubleToSingleIf(numkit::narrowComplexIfReal(Uout, mr), wantSingle, mr),
@@ -287,12 +287,12 @@ svd_decompose(const Value &A, keel::Allocator *mr)
 
     auto Uout = Value::matrix(m_in, m_in, ValueType::DOUBLE, mr);
     auto Vout = Value::matrix(n_in, n_in, ValueType::DOUBLE, mr);
-    (void)keel::linalg::svd_full(
+    keel::discard(keel::linalg::svd_full(
         keel::MatRef<keel::f64>({Aw.doubleData(), m_in * n_in}, m_in, n_in),
         keel::MutMatRef<keel::f64>({Uout.doubleDataMut(), m_in * m_in}, m_in, m_in),
         keel::MutArrayRef<keel::f64>(sigma.data(), k),
         keel::MutMatRef<keel::f64>({Vout.doubleDataMut(), n_in * n_in}, n_in, n_in),
-        mr);
+        mr));
     auto Sout = Value::fromDiagRect(sigma.as_ref(), m_in, n_in, mr);
     return keel::make_tuple(
         numkit::narrowDoubleToSingleIf(Uout, wantSingle, mr),
@@ -305,8 +305,8 @@ Value svd_values(const Value &A, keel::Allocator *mr)
     argcheck::requireFloat(A, "svd", "A", 1);
     const bool wantSingle = detail::isSingleFloat(A);
     auto [U, S, V] = svd_decompose(numkit::widenSingleToDouble(A, mr), mr);
-    (void)U;
-    (void)V;
+    keel::unused(U);
+    keel::unused(V);
     return numkit::narrowDoubleToSingleIf(S.diagCol(mr), wantSingle, mr);
 }
 

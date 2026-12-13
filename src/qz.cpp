@@ -82,12 +82,12 @@ void qz(const Value &a, const Value &b, const Value &flag,
         }
         if (outs.size() >= 6u) {
             auto W_out = Value::complexMatrix(n, n, mr);
-            (void)keel::linalg::qz_complex_left_eigenvectors(
+            keel::discard(keel::linalg::qz_complex_left_eigenvectors(
                 AA_out.viewMatComplex(scratch),
                 BB_out.viewMatComplex(scratch),
                 Q_out.viewMatComplex(scratch),
                 keel::MutMatRef<keel::c64>({W_out.complexDataMut(), n * n}, n, n),
-                mr);
+                mr));
             outs[5] = numkit::narrowDoubleToSingleIf(numkit::narrowComplexIfReal(W_out, mr), wantSingle, mr);
         }
         if (!outs.empty()) outs[0] = numkit::narrowDoubleToSingleIf(AA_out, wantSingle, mr);
@@ -119,23 +119,23 @@ void qz(const Value &a, const Value &b, const Value &flag,
     if (outs.size() >= 5u) {
         auto V_out = Value::complexMatrix(n, n, mr);
         keel::Array<keel::c64> evals(n, scratch.allocator());
-        (void)keel::linalg::qz_complex_eigenvectors(
+        keel::discard(keel::linalg::qz_complex_eigenvectors(
             keel::MatRef<keel::c64>({AA_out.complexData(), n * n}, n, n),
             keel::MatRef<keel::c64>({BB_out.complexData(), n * n}, n, n),
             keel::MatRef<keel::c64>({Z_out.complexData(), n * n}, n, n),
             keel::MutMatRef<keel::c64>({V_out.complexDataMut(), n * n}, n, n),
             keel::MutArrayRef<keel::c64>(evals.data(), n),
-            mr);
+            mr));
         outs[4] = numkit::narrowDoubleToSingleIf(numkit::narrowComplexIfReal(V_out, mr), wantSingle, mr);
     }
     if (outs.size() >= 6u) {
         auto W_out = Value::complexMatrix(n, n, mr);
-        (void)keel::linalg::qz_complex_left_eigenvectors(
+        keel::discard(keel::linalg::qz_complex_left_eigenvectors(
             keel::MatRef<keel::c64>({AA_out.complexData(), n * n}, n, n),
             keel::MatRef<keel::c64>({BB_out.complexData(), n * n}, n, n),
             keel::MatRef<keel::c64>({Q_out.complexData(), n * n}, n, n),
             keel::MutMatRef<keel::c64>({W_out.complexDataMut(), n * n}, n, n),
-            mr);
+            mr));
         outs[5] = numkit::narrowDoubleToSingleIf(numkit::narrowComplexIfReal(W_out, mr), wantSingle, mr);
     }
 

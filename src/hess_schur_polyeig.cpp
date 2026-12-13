@@ -46,10 +46,10 @@ keel::Tuple<Value, Value> hess_impl(const Value &A, keel::Allocator *mr)
         auto Hout = Value::complexMatrix(n, n, mr);
         auto Pout = Value::complexMatrix(n, n, mr);
         keel::copy(Aw.complexData(), Aw.complexData() + n * n, Hout.complexDataMut());
-        (void)keel::linalg::hess_reduce(
+        keel::discard(keel::linalg::hess_reduce(
             keel::MutMatRef<keel::c64>({Hout.complexDataMut(), n * n}, n, n),
             keel::MutMatRef<keel::c64>({Pout.complexDataMut(), n * n}, n, n),
-            mr);
+            mr));
         return keel::make_tuple(
             numkit::narrowDoubleToSingleIf(numkit::narrowComplexIfReal(Pout, mr), wantSingle, mr),
             numkit::narrowDoubleToSingleIf(numkit::narrowComplexIfReal(Hout, mr), wantSingle, mr));
@@ -57,10 +57,10 @@ keel::Tuple<Value, Value> hess_impl(const Value &A, keel::Allocator *mr)
     auto Hout = Value::matrix(n, n, ValueType::DOUBLE, mr);
     auto Pout = Value::matrix(n, n, ValueType::DOUBLE, mr);
     keel::copy(Aw.doubleData(), Aw.doubleData() + n * n, Hout.doubleDataMut());
-    (void)keel::linalg::hess_reduce(
+    keel::discard(keel::linalg::hess_reduce(
         keel::MutMatRef<keel::f64>({Hout.doubleDataMut(), n * n}, n, n),
         keel::MutMatRef<keel::f64>({Pout.doubleDataMut(), n * n}, n, n),
-        mr);
+        mr));
     return keel::make_tuple(
         numkit::narrowDoubleToSingleIf(Pout, wantSingle, mr),
         numkit::narrowDoubleToSingleIf(Hout, wantSingle, mr));
@@ -162,11 +162,11 @@ schur_general_ex(const Value &A, bool forceComplex, keel::Allocator *mr)
     }
     auto U = Value::matrix(n, n, ValueType::DOUBLE, mr);
     auto T = Value::matrix(n, n, ValueType::DOUBLE, mr);
-    (void)keel::linalg::schur_real(
+    keel::discard(keel::linalg::schur_real(
         keel::MatRef<keel::f64>({Aw.doubleData(), n * n}, n, n),
         keel::MutMatRef<keel::f64>({U.doubleDataMut(), n * n}, n, n),
         keel::MutMatRef<keel::f64>({T.doubleDataMut(), n * n}, n, n),
-        mr);
+        mr));
     return keel::make_tuple(
         numkit::narrowDoubleToSingleIf(U, wantSingle, mr),
         numkit::narrowDoubleToSingleIf(T, wantSingle, mr));

@@ -188,11 +188,11 @@ void parseDecompNvPairs(keel::ArrayRef<Value> args, keel::usize idx,
         userRankTol = extractRealScalarOption(val, "RankTolerance", 0.0, keel::kInf, "decomposition");
         hasUserRankTol = true;
     } else if (name.equals_ignore_ascii_case("BandDensity")) {
-        (void)extractRealScalarOption(val, "BandDensity", 0.0, 1.0, "decomposition");
+        keel::discard(extractRealScalarOption(val, "BandDensity", 0.0, 1.0, "decomposition"));
     } else if (name.equals_ignore_ascii_case("LDLPivotTolerance")) {
-        (void)extractRealScalarOption(val, "LDLPivotTolerance", 0.0, 0.5, "decomposition");
+        keel::discard(extractRealScalarOption(val, "LDLPivotTolerance", 0.0, 0.5, "decomposition"));
     } else if (name.equals_ignore_ascii_case("LUPivotTolerance")) {
-        (void)extractRealScalarOption(val, "LUPivotTolerance", 0.0, 1.0, "decomposition");
+        keel::discard(extractRealScalarOption(val, "LUPivotTolerance", 0.0, 1.0, "decomposition"));
     } else {
         auto msg = keel::format("decomposition: unknown parameter '{}'", name);
         throw Error(msg.c_str(), 0, 0, "decomposition", "", "numkit:decomposition:unknownParameter");
@@ -351,7 +351,7 @@ bool propGetDecomp(const Value &self, keel::StringRef name, Value &out, CallCont
 
 bool propSetDecomp(Value &self, keel::StringRef name, const Value &val, CallContext &ctx)
 {
-    (void)ctx;
+    keel::unused(ctx);
     if (name == "CheckCondition") {
         const bool b = extractLogicalScalar(val, "CheckCondition", "decomposition");
         requireDecompMut(self, "decomposition").checkCondition = b;
@@ -391,7 +391,7 @@ keel::String dispDecomp(const Value &self)
 void methodRcond(Value &self, keel::ArrayRef<Value> args, keel::usize nargout,
                  keel::MutArrayRef<Value> outs, CallContext &ctx)
 {
-    (void)nargout;
+    keel::unused(nargout);
     argcheck::checkNargin(args.size(), 0u, 0u, "rcond");
     const auto &p = requireDecompConst(self, "rcond");
     const auto &f = *p.factors;
@@ -414,7 +414,7 @@ void methodRcond(Value &self, keel::ArrayRef<Value> args, keel::usize nargout,
 void methodRank(Value &self, keel::ArrayRef<Value> args, keel::usize nargout,
                 keel::MutArrayRef<Value> outs, CallContext &ctx)
 {
-    (void)nargout;
+    keel::unused(nargout);
     argcheck::checkNargin(args.size(), 0u, 0u, "rank");
     const auto &p = requireDecompConst(self, "rank");
     const auto &f = *p.factors;
@@ -430,7 +430,7 @@ void methodRank(Value &self, keel::ArrayRef<Value> args, keel::usize nargout,
 void methodIsIllConditioned(Value &self, keel::ArrayRef<Value> args, keel::usize nargout,
                             keel::MutArrayRef<Value> outs, CallContext &ctx)
 {
-    (void)nargout;
+    keel::unused(nargout);
     argcheck::checkNargin(args.size(), 0u, 0u, "isIllConditioned");
     const auto &p = requireDecompConst(self, "isIllConditioned");
     outs[0] = Value::logicalScalar(isIllConditionedFactors(*p.factors), decompCtxAllocator(ctx));
@@ -439,7 +439,7 @@ void methodIsIllConditioned(Value &self, keel::ArrayRef<Value> args, keel::usize
 void opCtranspose(Value &self, keel::ArrayRef<Value> args, keel::usize nargout,
                   keel::MutArrayRef<Value> outs, CallContext &ctx)
 {
-    (void)nargout;
+    keel::unused(nargout);
     argcheck::checkNargin(args.size(), 0u, 0u, "ctranspose");
     const auto &p = requireDecompConst(self, "ctranspose");
     outs[0] = cloneDecompWithChanges(p, !p.isConjTrans, p.scaleFactor, p.scaleIsComplex,
@@ -449,7 +449,7 @@ void opCtranspose(Value &self, keel::ArrayRef<Value> args, keel::usize nargout,
 void opTranspose(Value &self, keel::ArrayRef<Value> args, keel::usize nargout,
                  keel::MutArrayRef<Value> outs, CallContext &ctx)
 {
-    (void)self; (void)args; (void)nargout; (void)outs; (void)ctx;
+    keel::unused(self); keel::unused(args); keel::unused(nargout); keel::unused(outs); keel::unused(ctx);
     throw Error("Transpose operator .' not supported for decomposition. Use the complex conjugate transpose operator ' instead.",
                 0, 0, "transpose", "", "numkit:decomposition:TransposeNotSupported");
 }
@@ -457,7 +457,7 @@ void opTranspose(Value &self, keel::ArrayRef<Value> args, keel::usize nargout,
 void opUminus(Value &self, keel::ArrayRef<Value> args, keel::usize nargout,
               keel::MutArrayRef<Value> outs, CallContext &ctx)
 {
-    (void)nargout;
+    keel::unused(nargout);
     argcheck::checkNargin(args.size(), 0u, 0u, "uminus");
     const auto &p = requireDecompConst(self, "uminus");
     const keel::c64 ns(-p.scaleFactor.real(), -p.scaleFactor.imag());
@@ -468,7 +468,7 @@ void opUminus(Value &self, keel::ArrayRef<Value> args, keel::usize nargout,
 void opUplus(Value &self, keel::ArrayRef<Value> args, keel::usize nargout,
              keel::MutArrayRef<Value> outs, CallContext &ctx)
 {
-    (void)nargout;
+    keel::unused(nargout);
     argcheck::checkNargin(args.size(), 0u, 0u, "uplus");
     const auto &p = requireDecompConst(self, "uplus");
     outs[0] = cloneDecompWithChanges(p, p.isConjTrans, p.scaleFactor, p.scaleIsComplex,

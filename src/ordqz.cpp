@@ -61,13 +61,13 @@ void ordqz_select(const Value &aa, const Value &bb, const Value &q, const Value 
     keel::Array<keel::u8> sel(n, keel::u8(0), scratch.allocator());
     select.copyAsLogicalBytes(sel.as_mut_ref());
 
-    (void)keel::linalg::ordqz_complex(
+    keel::discard(keel::linalg::ordqz_complex(
         sel.as_ref(),
         keel::MutMatRef<keel::c64>({AAout.complexDataMut(), n * n}, n, n),
         keel::MutMatRef<keel::c64>({BBout.complexDataMut(), n * n}, n, n),
         keel::MutMatRef<keel::c64>({Qout.complexDataMut(), n * n}, n, n),
         keel::MutMatRef<keel::c64>({Zout.complexDataMut(), n * n}, n, n),
-        mr);
+        mr));
 
     if (!outs.empty()) outs[0] = numkit::narrowDoubleToSingleIf(numkit::narrowComplexIfReal(AAout, mr), wantSingle, mr);
     if (outs.size() >= 2u) outs[1] = numkit::narrowDoubleToSingleIf(numkit::narrowComplexIfReal(BBout, mr), wantSingle, mr);

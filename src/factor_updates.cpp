@@ -50,14 +50,14 @@ qrinsert_col(const Value &Q, const Value &R, keel::usize k_1based, const Value &
     auto Q1 = Value::matrix(m, m, ValueType::DOUBLE, mr);
     auto R1 = Value::matrix(m, n + 1, ValueType::DOUBLE, mr);
     if (m > 0) {
-        (void)keel::linalg::qr_insert_col(
+        keel::discard(keel::linalg::qr_insert_col(
             keel::MatRef<keel::f64>({Qw.doubleData(), m * m}, m, m),
             (n > 0) ? keel::MatRef<keel::f64>({Rw.doubleData(), m * n}, m, n) : keel::MatRef<keel::f64>{},
             k_1based - 1,
             xb,
             keel::MutMatRef<keel::f64>({Q1.doubleDataMut(), m * m}, m, m),
             keel::MutMatRef<keel::f64>({R1.doubleDataMut(), m * (n + 1)}, m, n + 1),
-            mr);
+            mr));
     }
     return keel::make_tuple(
         numkit::narrowDoubleToSingleIf(Q1, wantSingle, mr),
@@ -94,13 +94,13 @@ qrinsert_row(const Value &Q, const Value &R, keel::usize k_1based, const Value &
 
     auto Q1 = Value::matrix(m + 1, m + 1, ValueType::DOUBLE, mr);
     auto R1 = Value::matrix(m + 1, n, ValueType::DOUBLE, mr);
-    (void)keel::linalg::qr_insert_row(
+    keel::discard(keel::linalg::qr_insert_row(
         (m > 0) ? keel::MatRef<keel::f64>({Qw.doubleData(), m * m}, m, m) : keel::MatRef<keel::f64>{},
         (m > 0 && n > 0) ? keel::MatRef<keel::f64>({Rw.doubleData(), m * n}, m, n) : keel::MatRef<keel::f64>{},
         k_1based - 1,
         xb,
         keel::MutMatRef<keel::f64>({Q1.doubleDataMut(), (m + 1) * (m + 1)}, m + 1, m + 1),
-        (n > 0) ? keel::MutMatRef<keel::f64>({R1.doubleDataMut(), (m + 1) * n}, m + 1, n) : keel::MutMatRef<keel::f64>{});
+        (n > 0) ? keel::MutMatRef<keel::f64>({R1.doubleDataMut(), (m + 1) * n}, m + 1, n) : keel::MutMatRef<keel::f64>{}));
     return keel::make_tuple(
         numkit::narrowDoubleToSingleIf(Q1, wantSingle, mr),
         numkit::narrowDoubleToSingleIf(R1, wantSingle, mr));
@@ -133,12 +133,12 @@ qrdelete_col(const Value &Q, const Value &R, keel::usize k_1based,
     auto Q1 = Value::matrix(m, m, ValueType::DOUBLE, mr);
     auto R1 = Value::matrix(m, n - 1, ValueType::DOUBLE, mr);
     if (m > 0 && n > 1) {
-        (void)keel::linalg::qr_delete_col(
+        keel::discard(keel::linalg::qr_delete_col(
             keel::MatRef<keel::f64>({Qw.doubleData(), m * m}, m, m),
             keel::MatRef<keel::f64>({Rw.doubleData(), m * n}, m, n),
             k_1based - 1,
             keel::MutMatRef<keel::f64>({Q1.doubleDataMut(), m * m}, m, m),
-            keel::MutMatRef<keel::f64>({R1.doubleDataMut(), m * (n - 1)}, m, n - 1));
+            keel::MutMatRef<keel::f64>({R1.doubleDataMut(), m * (n - 1)}, m, n - 1)));
     } else if (m > 0) {
         keel::copy_n(Qw.doubleData(), m * m, Q1.doubleDataMut());
     }
@@ -174,13 +174,13 @@ qrdelete_row(const Value &Q, const Value &R, keel::usize k_1based,
     auto Q1 = Value::matrix(m - 1, m - 1, ValueType::DOUBLE, mr);
     auto R1 = Value::matrix(m - 1, n, ValueType::DOUBLE, mr);
     if (m > 1) {
-        (void)keel::linalg::qr_delete_row(
+        keel::discard(keel::linalg::qr_delete_row(
             keel::MatRef<keel::f64>({Qw.doubleData(), m * m}, m, m),
             (n > 0) ? keel::MatRef<keel::f64>({Rw.doubleData(), m * n}, m, n) : keel::MatRef<keel::f64>{},
             k_1based - 1,
             keel::MutMatRef<keel::f64>({Q1.doubleDataMut(), (m - 1) * (m - 1)}, m - 1, m - 1),
             (n > 0) ? keel::MutMatRef<keel::f64>({R1.doubleDataMut(), (m - 1) * n}, m - 1, n) : keel::MutMatRef<keel::f64>{},
-            mr);
+            mr));
     }
     return keel::make_tuple(
         numkit::narrowDoubleToSingleIf(Q1, wantSingle, mr),
@@ -221,12 +221,12 @@ void qrupdate(const Value &q, const Value &r, const Value &u, const Value &v,
     const keel::ArrayRef<keel::f64> vb = v.viewDouble(scratch);
 
     if (m > 0 && n > 0) {
-        (void)keel::linalg::qr_update(
+        keel::discard(keel::linalg::qr_update(
             ub,
             vb,
             keel::MutMatRef<keel::f64>({Q1.doubleDataMut(), m * m}, m, m),
             keel::MutMatRef<keel::f64>({R1.doubleDataMut(), m * n}, m, n),
-            mr);
+            mr));
     }
     if (!outs.empty()) outs[0] = numkit::narrowDoubleToSingleIf(Q1, wantSingle, mr);
     if (outs.size() >= 2u) outs[1] = numkit::narrowDoubleToSingleIf(R1, wantSingle, mr);

@@ -109,10 +109,10 @@ void planerot(const Value &x, keel::MutArrayRef<Value> outs, keel::Allocator *mr
     Value G = Value::matrix(2, 2, ValueType::DOUBLE, mr);
     const bool needY = outs.size() >= 2u;
     Value yo = needY ? Value::matrix(2, 1, ValueType::DOUBLE, mr) : Value();
-    (void)keel::linalg::planerot(
+    keel::discard(keel::linalg::planerot(
         xyv,
         keel::MutMatRef<keel::f64>({G.doubleDataMut(), 4u}, 2u, 2u),
-        needY ? keel::MutArrayRef<keel::f64>(yo.doubleDataMut(), 2u) : keel::MutArrayRef<keel::f64>{});
+        needY ? keel::MutArrayRef<keel::f64>(yo.doubleDataMut(), 2u) : keel::MutArrayRef<keel::f64>{}));
     if (!outs.empty()) outs[0] = numkit::narrowDoubleToSingleIf(G, wantSingle, mr);
     if (needY) outs[1] = numkit::narrowDoubleToSingleIf(yo, wantSingle, mr);
 }

@@ -65,11 +65,11 @@ void ordschur_select(const Value &u, const Value &t, const Value &select,
         auto T_out = Value::matrix(n, n, ValueType::DOUBLE, mr);
         u.copyAsDouble({U_out.doubleDataMut(), n * n});
         t.copyAsDouble({T_out.doubleDataMut(), n * n});
-        (void)keel::linalg::ordschur_real(
+        keel::discard(keel::linalg::ordschur_real(
             sel.as_ref(),
             keel::MutMatRef<keel::f64>({U_out.doubleDataMut(), n * n}, n, n),
             keel::MutMatRef<keel::f64>({T_out.doubleDataMut(), n * n}, n, n),
-            mr);
+            mr));
         if (!outs.empty()) outs[0] = numkit::narrowDoubleToSingleIf(U_out, wantSingle, mr);
         if (outs.size() >= 2u) outs[1] = numkit::narrowDoubleToSingleIf(T_out, wantSingle, mr);
         return;
@@ -83,11 +83,11 @@ void ordschur_select(const Value &u, const Value &t, const Value &select,
     t.copyAsComplex({Tc, n * n});
     u.copyAsComplex({Uc, n * n});
 
-    (void)keel::linalg::ordschur_complex(
+    keel::discard(keel::linalg::ordschur_complex(
         sel.as_ref(),
         keel::MutMatRef<keel::c64>({Uc, n * n}, n, n),
         keel::MutMatRef<keel::c64>({Tc, n * n}, n, n),
-        mr);
+        mr));
 
     if (!outs.empty()) outs[0] = numkit::narrowDoubleToSingleIf(numkit::narrowComplexIfReal(U_out, mr), wantSingle, mr);
     if (outs.size() >= 2u) outs[1] = numkit::narrowDoubleToSingleIf(numkit::narrowComplexIfReal(T_out, mr), wantSingle, mr);
@@ -112,7 +112,7 @@ void ordschur_domain(const Value &u, const Value &t, keel::StringRef domain,
     keel::Array<keel::u8> sel(n, keel::u8{0}, scratch.allocator());
     if (!t.isComplex()) {
         keel::Array<keel::c64> evals(n, scratch.allocator());
-        (void)keel::linalg::schur_quasi_tri_eigvals(t.viewMatDouble(scratch), evals.as_mut_ref(), 1e-14);
+        keel::discard(keel::linalg::schur_quasi_tri_eigvals(t.viewMatDouble(scratch), evals.as_mut_ref(), 1e-14));
         Value diagEval = Value::fromDiag(evals.as_ref(), n, n, ValueType::COMPLEX, scratch.allocator());
         keel::linalg::ordschur_domain_mask(diagEval.viewMatComplex(scratch), dom, sel.as_mut_ref());
     } else {

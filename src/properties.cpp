@@ -313,8 +313,8 @@ void condest(const Value &a, const Value &t, keel::MutArrayRef<Value> outs, keel
     argcheck::requireFloat(a, "condest", "A", 1);
     argcheck::require2DMatrix(a, "condest", "A", 1, "Not2D");
     if (!t.isUnset()) {
-        (void)argcheck::expectedPositiveInteger(
-            argcheck::expectedReal(t, 2, "t", "condest"), 2, "t", "condest");
+        keel::discard(argcheck::expectedPositiveInteger(
+            argcheck::expectedReal(t, 2, "t", "condest"), 2, "t", "condest"));
     }
     const keel::usize M = a.dims().rows();
     const keel::usize N = a.dims().cols();

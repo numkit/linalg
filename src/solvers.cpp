@@ -116,7 +116,7 @@ void linsolve(const Value &a, const Value &b, const Value &opts,
             throw Error("linsolve: incompatible fields in OPTS struct",
                         0, 0, "linsolve", "", "numkit:linsolve:badOpts");
         }
-        (void)optRect;
+        keel::unused(optRect);
     }
 
     const bool wantSingle = detail::isSingleFloat(a) || detail::isSingleFloat(b);
@@ -184,7 +184,7 @@ Value lsqminnorm(const Value &a, const Value &b, const Value &tol, keel::Allocat
 void lsqnonneg(const Value &c, const Value &d, const Value &opts,
                keel::MutArrayRef<Value> outs, keel::Allocator *mr)
 {
-    (void)opts;
+    keel::unused(opts);
     if (c.dims().ndim() > 2 || d.dims().ndim() > 2)
         throw Error("lsqnonneg: inputs must be 2D",
                     0, 0, "lsqnonneg", "", "numkit:lsqnonneg:Not2D");

@@ -61,7 +61,7 @@ static Value crossIntegerSaturating(const Value &a, const Value &b, keel::i32 cr
                                     keel::Allocator *mr)
 {
     keel::f64 lo = 0.0, hi = 0.0;
-    (void)tryIntTypeRange(outType, lo, hi);
+    keel::discard(tryIntTypeRange(outType, lo, hi));
     keel::ArenaTemp scratch = keel::get_scratch(mr);
     Value dbl = Value::matrix(nr, nc, ValueType::DOUBLE, mr);
     keel::linalg::cross_2d_saturating(
@@ -275,9 +275,9 @@ Value kron(const Value &a, const Value &b, keel::Allocator *mr)
         if (rOut == 0 || cOut == 0)
             return numkit::narrowDoubleToSingleIf(numkit::narrowComplex(keel::move(outc), mr), wantSingle, mr);
         keel::ArenaTemp scratch = keel::get_scratch(mr);
-        (void)keel::linalg::kron_2d(
+        keel::discard(keel::linalg::kron_2d(
             a.viewMatComplex(scratch), b.viewMatComplex(scratch),
-            {{outc.complexDataMut(), rOut * cOut}, rOut, cOut});
+            {{outc.complexDataMut(), rOut * cOut}, rOut, cOut}));
         return numkit::narrowDoubleToSingleIf(numkit::narrowComplex(keel::move(outc), mr), wantSingle, mr);
     }
 
@@ -291,9 +291,9 @@ Value kron(const Value &a, const Value &b, keel::Allocator *mr)
     }
 
     keel::ArenaTemp scratch = keel::get_scratch(mr);
-    (void)keel::linalg::kron_2d(
+    keel::discard(keel::linalg::kron_2d(
         a.viewMatDouble(scratch), b.viewMatDouble(scratch),
-        {{out.doubleDataMut(), rOut * cOut}, rOut, cOut});
+        {{out.doubleDataMut(), rOut * cOut}, rOut, cOut}));
     if (intClass != ValueType::DOUBLE)
         return numkit::narrowComplex(narrowKronToInteger(out, intClass, mr), mr);
     if (a.type() == ValueType::SINGLE || b.type() == ValueType::SINGLE)

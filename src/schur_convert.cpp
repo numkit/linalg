@@ -87,11 +87,11 @@ void rsf2csf(const Value &u, const Value &t, keel::MutArrayRef<Value> outs, keel
 
     auto Uout = Value::matrix(n, n, ValueType::COMPLEX, mr);
     auto Tout = Value::matrix(n, n, ValueType::COMPLEX, mr);
-    (void)keel::linalg::rsf2csf(
+    keel::discard(keel::linalg::rsf2csf(
         Ur,
         Tr,
         keel::MutMatRef<keel::c64>({Uout.complexDataMut(), n * n}, n, n),
-        keel::MutMatRef<keel::c64>({Tout.complexDataMut(), n * n}, n, n));
+        keel::MutMatRef<keel::c64>({Tout.complexDataMut(), n * n}, n, n)));
     if (!outs.empty()) outs[0] = numkit::narrowDoubleToSingleIf(Uout, wantSingle, mr);
     if (outs.size() >= 2u) outs[1] = numkit::narrowDoubleToSingleIf(Tout, wantSingle, mr);
 }

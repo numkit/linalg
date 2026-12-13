@@ -38,17 +38,17 @@ Value pinv_impl(const Value &a, keel::f64 tol, keel::Allocator *mr)
 
     if (Aw.isComplex() || U.isComplex() || V.isComplex()) {
         auto out = Value::complexMatrix(n, m, mr);
-        (void)keel::linalg::pinv_from_svd(
+        keel::discard(keel::linalg::pinv_from_svd(
             U.viewMatComplex(scratch), sigma.as_ref(), V.viewMatComplex(scratch),
-            cutoff, {{out.complexDataMut(), n * m}, n, m}, scratch.allocator());
+            cutoff, {{out.complexDataMut(), n * m}, n, m}, scratch.allocator()));
         return numkit::narrowDoubleToSingleIf(numkit::narrowComplexIfReal(out, mr), wantSingle, mr);
     }
 
     auto out = Value::matrix(n, m, ValueType::DOUBLE, mr);
-    (void)keel::linalg::pinv_from_svd(
+    keel::discard(keel::linalg::pinv_from_svd(
         {{U.doubleData(), m * m}, m, m}, sigma.as_ref(),
         {{V.doubleData(), n * n}, n, n}, cutoff,
-        {{out.doubleDataMut(), n * m}, n, m}, scratch.allocator());
+        {{out.doubleDataMut(), n * m}, n, m}, scratch.allocator()));
     return numkit::narrowDoubleToSingleIf(out, wantSingle, mr);
 }
 
@@ -68,7 +68,7 @@ Value orth(const Value &a, const Value &tol, keel::Allocator *mr)
     const bool wantSingle = detail::isSingleFloat(a);
     const Value Aw = numkit::widenSingleToDouble(a, mr);
     auto [U, S, V] = detail::svd_decompose(Aw, mr);
-    (void)V;
+    keel::unused(V);
     const keel::usize m = keel::as<keel::usize>(Aw.dims().dim(0));
     const keel::usize n = keel::as<keel::usize>(Aw.dims().dim(1));
     const keel::usize k = keel::min(m, n);
@@ -111,24 +111,24 @@ Value null(const Value &a, const Value &tol, keel::Allocator *mr)
         }
         if (R.isComplex()) {
             Value Z = Value::complexMatrix(n, nFree, mr);
-            (void)keel::linalg::null_rational_from_rref(
+            keel::discard(keel::linalg::null_rational_from_rref(
                 R.viewMatComplex(scratch), pivCols.as_ref(),
                 keel::MutMatRef<keel::c64>({Z.complexDataMut(), n * nFree}, n, nFree),
-                scratch.allocator());
+                scratch.allocator()));
             return numkit::narrowDoubleToSingleIf(numkit::narrowComplexIfReal(Z, mr), wantSingle, mr);
         }
         Value Z = Value::matrix(n, nFree, ValueType::DOUBLE, mr);
-        (void)keel::linalg::null_rational_from_rref(
+        keel::discard(keel::linalg::null_rational_from_rref(
             R.viewMatDouble(scratch), pivCols.as_ref(),
             keel::MutMatRef<keel::f64>({Z.doubleDataMut(), n * nFree}, n, nFree),
-            scratch.allocator());
+            scratch.allocator()));
         return numkit::narrowDoubleToSingleIf(Z, wantSingle, mr);
     }
     const keel::f64 tolVal = tol.isUnset() ? -1.0 : tol.toScalar();
     const bool wantSingle = detail::isSingleFloat(a);
     const Value Aw = numkit::widenSingleToDouble(a, mr);
     auto [U, S, V] = detail::svd_decompose(Aw, mr);
-    (void)U;
+    keel::unused(U);
     const keel::usize m = keel::as<keel::usize>(Aw.dims().dim(0));
     const keel::usize n = keel::as<keel::usize>(Aw.dims().dim(1));
     const keel::usize k = keel::min(m, n);

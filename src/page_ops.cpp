@@ -313,10 +313,10 @@ void pagesvd(const Value &a, keel::MutArrayRef<Value> outs, keel::Allocator *mr)
         }
         auto out = Value::matrix3d(k, 1, pages, ValueType::DOUBLE, mr);
         keel::ArenaTemp scratch = keel::get_scratch(mr);
-        (void)keel::linalg::batch_svd_values(
+        keel::discard(keel::linalg::batch_svd_values(
             a.viewDouble(scratch), m, n, pages,
             keel::MutArrayRef<keel::f64>(out.doubleDataMut(), out.numel()),
-            scratch.allocator());
+            scratch.allocator()));
         if (!outs.empty()) outs[0] = numkit::narrowDoubleToSingleIf(out, wantSingle, mr);
         return;
     }
@@ -333,12 +333,12 @@ void pagesvd(const Value &a, keel::MutArrayRef<Value> outs, keel::Allocator *mr)
     auto S = Value::matrix3d(m, n, pages, ValueType::DOUBLE, mr);
     auto V = Value::matrix3d(n, n, pages, ValueType::DOUBLE, mr);
     keel::ArenaTemp scratch = keel::get_scratch(mr);
-    (void)keel::linalg::batch_svd_full(
+    keel::discard(keel::linalg::batch_svd_full(
         a.viewDouble(scratch), m, n, pages,
         keel::MutArrayRef<keel::f64>(U.doubleDataMut(), U.numel()),
         keel::MutArrayRef<keel::f64>(S.doubleDataMut(), S.numel()),
         keel::MutArrayRef<keel::f64>(V.doubleDataMut(), V.numel()),
-        scratch.allocator());
+        scratch.allocator()));
     outs[0] = numkit::narrowDoubleToSingleIf(U, wantSingle, mr);
     outs[1] = numkit::narrowDoubleToSingleIf(S, wantSingle, mr);
     if (outs.size() >= 3u) outs[2] = numkit::narrowDoubleToSingleIf(V, wantSingle, mr);
@@ -356,10 +356,10 @@ Value pagepinv(const Value &a, const Value &tol, keel::Allocator *mr)
 
     auto out = Value::matrix3d(n, m, pages, ValueType::DOUBLE, mr);
     keel::ArenaTemp scratch = keel::get_scratch(mr);
-    (void)keel::linalg::batch_pinv(
+    keel::discard(keel::linalg::batch_pinv(
         a.viewDouble(scratch), m, n, pages, tolVal, wantSingle,
         keel::MutArrayRef<keel::f64>(out.doubleDataMut(), out.numel()),
-        scratch.allocator());
+        scratch.allocator()));
     return numkit::narrowDoubleToSingleIf(out, wantSingle, mr);
 }
 
@@ -514,12 +514,12 @@ Value pagelsqminnorm(const Value &a, const Value &b, const Value &tol, keel::All
     const keel::usize pb = (b.dims().ndim() == 2) ? 1 : keel::as<keel::usize>(b.dims().dim(2));
 
     keel::ArenaTemp scratch = keel::get_scratch(mr);
-    (void)keel::linalg::batch_lsqminnorm(
+    keel::discard(keel::linalg::batch_lsqminnorm(
         a.viewDouble(scratch), mA, nA, pa,
         b.viewDouble(scratch), nB, pb,
         have_tol, tol_user, wantSingle,
         keel::MutArrayRef<keel::f64>(out.doubleDataMut(), out.numel()),
-        scratch.allocator());
+        scratch.allocator()));
     return numkit::narrowDoubleToSingleIf(out, wantSingle, mr);
 }
 
