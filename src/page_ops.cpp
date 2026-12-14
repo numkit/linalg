@@ -76,6 +76,53 @@ inline keel::linalg::MatrixTranspose toPageBlasTrans(TranspOp tr) noexcept
     }
 }
 
+inline TranspOp parsePageTranspFlag(const Value &v, const char *who)
+{
+    if (!v.isText())
+        throw Error(keel::format("{}: transpose flag must be a string", who),
+                    0, 0, who, "", keel::format("numkit:{}:flagType", who));
+    keel::String s = v.toString();
+    s.to_ascii_lower_in_place();
+    if (s == "none")       return TranspOp::None;
+    if (s == "transpose")  return TranspOp::Transpose;
+    if (s == "ctranspose") return TranspOp::CTranspose;
+    throw Error(keel::format("{}: invalid transpose flag '{}' "
+                             "(expected 'none', 'transpose', or 'ctranspose')", who, s),
+                0, 0, who, "", keel::format("numkit:{}:invalidFlag", who));
+}
+
+inline Dims computeBroadcastBatchDims(const Dims &xd, const Dims &yd,
+                                      keel::usize M, keel::usize N, const char *who,
+                                      keel::usize *xBatch, keel::usize *yBatch,
+                                      keel::usize *outBatch, keel::i32 &outBatchNd,
+                                      keel::usize &batchN)
+{
+    const keel::i32 xb = keel::max(0, xd.ndim() - 2);
+    const keel::i32 yb = keel::max(0, yd.ndim() - 2);
+    outBatchNd = keel::max(xb, yb);
+    keel::usize outDimArr[Dims::kMaxRank];
+    outDimArr[0] = M;
+    outDimArr[1] = N;
+    batchN = 1u;
+    keel::usize idxBuf[Dims::kMaxRank];
+    keel::MutArrayRef<keel::usize> idxRef(idxBuf, keel::as<keel::usize>(outBatchNd));
+    keel::iota(idxRef, keel::usize{0});
+    keel::for_each(idxRef, [&](keel::usize i) {
+        const keel::i32 ii = keel::as<keel::i32>(i);
+        xBatch[i] = (ii < xb) ? xd.dim(2 + ii) : 1u;
+        yBatch[i] = (ii < yb) ? yd.dim(2 + ii) : 1u;
+        if (xBatch[i] != yBatch[i] && xBatch[i] != 1u && yBatch[i] != 1u) {
+            throw Error(keel::format("{}: batch dimensions must broadcast "
+                                     "(each axis must match or be 1)", who),
+                        0, 0, who, "", keel::format("numkit:{}:dimagree", who));
+        }
+        outBatch[i] = keel::max(xBatch[i], yBatch[i]);
+        batchN *= outBatch[i];
+        outDimArr[2 + i] = outBatch[i];
+    });
+    return Dims(outDimArr, 2 + outBatchNd);
+}
+
 template <typename T> constexpr ValueType pagemtimesElemType();
 template <> constexpr ValueType pagemtimesElemType<keel::f64>() { return ValueType::DOUBLE; }
 template <> constexpr ValueType pagemtimesElemType<keel::f32>() { return ValueType::SINGLE; }
@@ -105,31 +152,11 @@ Value pagemtimesImpl(const Value &x, TranspOp tx, const Value &y, TranspOp ty, k
                     0, 0, "pagemtimes", "", "numkit:pagemtimes:innerdim");
     const keel::usize K = Kx;
 
-    constexpr keel::i32 kMaxNd = Dims::kMaxRank;
-    const keel::i32 xb = keel::max(0, xnd - 2);
-    const keel::i32 yb = keel::max(0, ynd - 2);
-    const keel::i32 outBatchNd = keel::max(xb, yb);
-    keel::usize xBatch[kMaxNd], yBatch[kMaxNd], outBatch[kMaxNd], outDimArr[kMaxNd], idxBuf[kMaxNd];
-    outDimArr[0] = M;
-    outDimArr[1] = N;
-
+    keel::usize xBatch[Dims::kMaxRank], yBatch[Dims::kMaxRank], outBatch[Dims::kMaxRank];
+    keel::i32 outBatchNd = 0;
     keel::usize batchN = 1u;
-    keel::MutArrayRef<keel::usize> idxRef(idxBuf, keel::as<keel::usize>(outBatchNd));
-    keel::iota(idxRef, keel::usize{0});
-    keel::for_each(idxRef, [&](keel::usize i) {
-        const keel::i32 ii = keel::as<keel::i32>(i);
-        xBatch[i] = (ii < xb) ? xd.dim(2 + ii) : 1u;
-        yBatch[i] = (ii < yb) ? yd.dim(2 + ii) : 1u;
-        if (xBatch[i] != yBatch[i] && xBatch[i] != 1u && yBatch[i] != 1u)
-            throw Error("pagemtimes: batch dimensions must broadcast "
-                        "(each axis must match or be 1)",
-                        0, 0, "pagemtimes", "", "numkit:pagemtimes:dimagree");
-        outBatch[i] = keel::max(xBatch[i], yBatch[i]);
-        batchN *= outBatch[i];
-        outDimArr[2u + i] = outBatch[i];
-    });
-
-    const Dims outDimsObj(outDimArr, 2 + outBatchNd);
+    const Dims outDimsObj = computeBroadcastBatchDims(
+        xd, yd, M, N, "pagemtimes", xBatch, yBatch, outBatch, outBatchNd, batchN);
     if (M == 0u || N == 0u || K == 0u || batchN == 0u)
         return Value::forDims(outDimsObj, pagemtimesElemType<T>(), mr);
 
@@ -200,17 +227,41 @@ void checkPagePair(const Value &A, const Value &B, const char *who, keel::usize 
 Value pageinv(const Value &a, keel::Allocator *mr)
 {
     argcheck::requireFloat(a, "pageinv", "A", 1);
-    auto [m, n, pages] = pageShape(a, "pageinv");
+    if (a.dims().ndim() < 2)
+        throw Error("pageinv: input must have at least 2 dimensions",
+                    0, 0, "pageinv", "", "numkit:pageinv:badDim");
+    const keel::usize m = a.dims().rows();
+    const keel::usize n = a.dims().cols();
     if (m != n)
         throw Error("pageinv: each page must be square",
                     0, 0, "pageinv", "", "numkit:pageinv:notSquare");
-    const bool wantSingle = detail::isSingleFloat(a);
     if (a.dims().ndim() == 2)
         return inv(a, mr);
-    auto out = makePageOutput(m, n, pages, true, ValueType::DOUBLE, mr);
-    if (m == 0) return numkit::narrowDoubleToSingleIf(out, wantSingle, mr);
+    const keel::usize pages = a.dims().trailingProduct(2);
+    const bool wantSingle = detail::isSingleFloat(a);
+    const bool wantCx = a.isComplex();
+    const ValueType outT = wantCx ? ValueType::COMPLEX : ValueType::DOUBLE;
+    if (m == 0u || pages == 0u)
+        return numkit::narrowDoubleToSingleIf(Value::forDims(a.dims(), outT, mr), wantSingle, mr);
+    auto out = Value::forDimsUninit(a.dims(), outT, mr);
 
     keel::ArenaTemp scratch = keel::get_scratch(mr);
+    if (wantCx) {
+        keel::Array<keel::c64> bId(n * n, keel::c64(0.0, 0.0), scratch.allocator());
+        keel::Array<keel::usize> jIdx(n, scratch.allocator());
+        keel::iota(jIdx, keel::usize{0});
+        keel::for_each(jIdx, [&](keel::usize j) { bId[j * n + j] = keel::c64(1.0, 0.0); });
+        const keel::Error err = keel::linalg::batch_mldivide(
+            a.viewComplex(scratch), n, n, pages,
+            keel::ArrayRef<keel::c64>(bId.data(), bId.size()), n, 1u,
+            keel::MutArrayRef<keel::c64>(out.complexDataMut(), out.numel()),
+            scratch.allocator());
+        if (!err.is_ok())
+            throw Error("pageinv: page is singular",
+                        0, 0, "pageinv", "", "numkit:pageinv:singular");
+        return numkit::narrowDoubleToSingleIf(out, wantSingle, mr);
+    }
+
     const keel::ArrayRef<keel::f64> aRef = a.viewDouble(scratch);
     const keel::MutArrayRef<keel::f64> outRef(out.doubleDataMut(), out.numel());
 
@@ -411,42 +462,83 @@ Value pagemldivide(const Value &a, const Value &b, keel::Allocator *mr)
 {
     argcheck::requireFloat(a, "pagemldivide", "A", 1);
     argcheck::requireFloat(b, "pagemldivide", "B", 2);
-    keel::usize pages = 0;
-    checkPagePair(a, b, "pagemldivide", pages);
-    const keel::usize mA = keel::as<keel::usize>(a.dims().dim(0));
-    const keel::usize nA = keel::as<keel::usize>(a.dims().dim(1));
-    const keel::usize mB = keel::as<keel::usize>(b.dims().dim(0));
-    const keel::usize nB = keel::as<keel::usize>(b.dims().dim(1));
+    const keel::usize mA = a.dims().rows(), nA = a.dims().cols();
+    const keel::usize mB = b.dims().rows(), nB = b.dims().cols();
     if (mA != mB)
         throw Error("pagemldivide: row counts of A and B must match",
                     0, 0, "pagemldivide", "", "numkit:pagemldivide:badRows");
     if (a.dims().ndim() == 2 && b.dims().ndim() == 2)
         return linsolve(a, b, Value(), mr);
 
+    keel::usize aBatch[Dims::kMaxRank], bBatch[Dims::kMaxRank], outBatch[Dims::kMaxRank];
+    keel::i32 outBatchNd = 0;
+    keel::usize batchN = 1u;
+    const Dims outDims = computeBroadcastBatchDims(
+        a.dims(), b.dims(), nA, nB, "pagemldivide", aBatch, bBatch, outBatch, outBatchNd, batchN);
+
     const bool wantSingle = detail::isSingleFloat(a) || detail::isSingleFloat(b);
     const bool anyCx = a.isComplex() || b.isComplex();
     const ValueType outT = anyCx ? ValueType::COMPLEX : ValueType::DOUBLE;
-    auto out = Value::matrix3d(nA, nB, pages, outT, mr);
-    const keel::usize pa = (a.dims().ndim() == 2) ? 1 : keel::as<keel::usize>(a.dims().dim(2));
-    const keel::usize pb = (b.dims().ndim() == 2) ? 1 : keel::as<keel::usize>(b.dims().dim(2));
+    if (batchN == 0u || nA == 0u || nB == 0u)
+        return numkit::narrowDoubleToSingleIf(Value::forDims(outDims, outT, mr), wantSingle, mr);
+
+    auto out = Value::forDimsUninit(outDims, outT, mr);
+    const keel::usize pa = (a.dims().ndim() <= 2) ? 1u : a.dims().trailingProduct(2);
+    const keel::usize pb = (b.dims().ndim() <= 2) ? 1u : b.dims().trailingProduct(2);
+    const bool directBatch = (pa == batchN && pb == batchN) || (pa == 1u && pb == batchN) || (pb == 1u && pa == batchN);
 
     keel::ArenaTemp scratch = keel::get_scratch(mr);
-    const keel::Error err = anyCx
-        ? keel::linalg::batch_mldivide(
-            a.viewComplex(scratch), mA, nA, pa,
-            b.viewComplex(scratch), nB, pb,
-            keel::MutArrayRef<keel::c64>(out.complexDataMut(), out.numel()),
-            scratch.allocator())
-        : keel::linalg::batch_mldivide(
-            a.viewDouble(scratch), mA, nA, pa,
-            b.viewDouble(scratch), nB, pb,
-            keel::MutArrayRef<keel::f64>(out.doubleDataMut(), out.numel()),
-            scratch.allocator());
-    if (!err.is_ok()) {
-        throw Error("pagemldivide: A is singular or rank-deficient",
-                    0, 0, "pagemldivide", "", "numkit:pagemldivide:singular");
-    }
+    auto solveTyped = [&]<typename Elem>(keel::ArrayRef<Elem> aView, keel::ArrayRef<Elem> bView, Elem *outPtr) {
+        if (directBatch) {
+            const keel::Error err = keel::linalg::batch_mldivide(
+                aView, mA, nA, pa, bView, nB, pb,
+                keel::MutArrayRef<Elem>(outPtr, out.numel()), scratch.allocator());
+            if (!err.is_ok())
+                throw Error("pagemldivide: A is singular or rank-deficient",
+                            0, 0, "pagemldivide", "", "numkit:pagemldivide:singular");
+            return;
+        }
+        const keel::usize stepA = mA * nA, stepB = mB * nB, stepOut = nA * nB;
+        keel::Array<keel::usize> pageIdx(batchN, scratch.allocator());
+        keel::iota(pageIdx, keel::usize{0});
+        keel::usize kBuf[Dims::kMaxRank];
+        keel::MutArrayRef<keel::usize> kRef(kBuf, keel::as<keel::usize>(outBatchNd));
+        keel::iota(kRef, keel::usize{0});
+        keel::for_each(pageIdx, [&](keel::usize p) {
+            keel::usize rem = p, paIdx = 0u, pbIdx = 0u, strA = 1u, strB = 1u;
+            keel::for_each(kRef, [&](keel::usize k) {
+                const keel::usize coord = rem % outBatch[k];
+                rem /= outBatch[k];
+                if (aBatch[k] > 1u) paIdx += coord * strA;
+                if (bBatch[k] > 1u) pbIdx += coord * strB;
+                strA *= aBatch[k];
+                strB *= bBatch[k];
+            });
+            const keel::Error err = keel::linalg::batch_mldivide(
+                keel::ArrayRef<Elem>(aView.data() + paIdx * stepA, stepA), mA, nA, 1u,
+                keel::ArrayRef<Elem>(bView.data() + pbIdx * stepB, stepB), nB, 1u,
+                keel::MutArrayRef<Elem>(outPtr + p * stepOut, stepOut), scratch.allocator());
+            if (!err.is_ok())
+                throw Error("pagemldivide: A is singular or rank-deficient",
+                            0, 0, "pagemldivide", "", "numkit:pagemldivide:singular");
+        });
+    };
+
+    if (anyCx) solveTyped(a.viewComplex(scratch), b.viewComplex(scratch), out.complexDataMut());
+    else       solveTyped(a.viewDouble(scratch),  b.viewDouble(scratch),  out.doubleDataMut());
     return numkit::narrowDoubleToSingleIf(out, wantSingle, mr);
+}
+
+Value pagemldivide(const Value &a, const Value &transOrB, const Value &maybeB, keel::Allocator *mr)
+{
+    if (maybeB.isUnset())
+        return pagemldivide(a, transOrB, mr);
+    const TranspOp tx = parsePageTranspFlag(transOrB, "pagemldivide");
+    if (tx == TranspOp::Transpose)
+        return pagemldivide(pagetranspose(a, mr), maybeB, mr);
+    if (tx == TranspOp::CTranspose)
+        return pagemldivide(pagectranspose(a, mr), maybeB, mr);
+    return pagemldivide(a, maybeB, mr);
 }
 
 Value pagemrdivide(const Value &a, const Value &b, keel::Allocator *mr)
@@ -558,22 +650,8 @@ Value pagemtimes(const Value &x, const Value &a1, const Value &a2, const Value &
 {
     if (a2.isUnset() && a3.isUnset())
         return pagemtimes(x, a1, mr);
-    if (!a2.isUnset() && !a3.isUnset()) {
-        auto parseFlag = [](const Value &v) -> TranspOp {
-            if (!v.isText())
-                throw Error("pagemtimes: transpose flag must be a string",
-                            0, 0, "pagemtimes", "", "numkit:pagemtimes:flagType");
-            keel::String s = v.toString();
-            s.to_ascii_lower_in_place();
-            if (s == "none")       return TranspOp::None;
-            if (s == "transpose")  return TranspOp::Transpose;
-            if (s == "ctranspose") return TranspOp::CTranspose;
-            throw Error(keel::format("pagemtimes: invalid transpose flag '{}' "
-                                     "(expected 'none', 'transpose', or 'ctranspose')", s),
-                        0, 0, "pagemtimes", "", "numkit:pagemtimes:invalidFlag");
-        };
-        return pagemtimes(x, parseFlag(a1), a2, parseFlag(a3), mr);
-    }
+    if (!a2.isUnset() && !a3.isUnset())
+        return pagemtimes(x, parsePageTranspFlag(a1, "pagemtimes"), a2, parsePageTranspFlag(a3, "pagemtimes"), mr);
     throw Error("pagemtimes: expected 2 or 4 arguments",
                 0, 0, "pagemtimes", "", "numkit:pagemtimes:nargin");
 }

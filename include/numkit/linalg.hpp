@@ -1373,11 +1373,19 @@ requires (N >= 2u && N <= 3u)
 [[nodiscard]] NUMKIT_LINALG_API Value pagenorm(const Value &a, const Value &p = Value(), keel::Allocator *mr = nullptr);
 
 /// @brief Page-wise left matrix division (`pagemldivide(a, b)`).
-/// @param a   2-D or 3-D left operand.
-/// @param b   2-D or 3-D right operand (with matching or singleton page count).
+/// @param a   N-D left operand.
+/// @param b   N-D right operand (with matching or broadcastable batch dims).
 /// @param mr  Memory resource (`nullptr` for default).
 /// @return    Page-wise linear system solution.
 [[nodiscard]] NUMKIT_LINALG_API Value pagemldivide(const Value &a, const Value &b, keel::Allocator *mr = nullptr);
+
+/// @overload
+/// @param a          N-D left operand.
+/// @param transOrB   Transpose flag (`'none'`, `'transpose'`, `'ctranspose'`) or right operand.
+/// @param maybeB     Right operand when \p transOrB is a transpose flag.
+/// @param mr         Memory resource (`nullptr` for default).
+/// @return           Page-wise linear system solution.
+[[nodiscard]] NUMKIT_LINALG_API Value pagemldivide(const Value &a, const Value &transOrB, const Value &maybeB, keel::Allocator *mr = nullptr);
 
 /// @brief Page-wise right matrix division (`pagemrdivide(a, b)`).
 /// @param a   2-D or 3-D numerator operand.

@@ -107,7 +107,7 @@ constexpr BuiltinEntry kLinalgBuiltins[] = {
     entryMulti<"pagesvd",   1u, 1u, 3u, &pagesvd>(),
     entry<"pagepinv",       &pagepinv,       1u>(),
     entry<"pagenorm",       &pagenorm,       1u>(),
-    entry<"pagemldivide",   &pagemldivide>(),
+    entryN<"pagemldivide",  2u, 3u, static_cast<Value (*)(const Value &, const Value &, const Value &, keel::Allocator *)>(&pagemldivide)>(),
     entry<"pagemrdivide",   &pagemrdivide>(),
     entry<"pagelsqminnorm", &pagelsqminnorm, 2u>(),
     entry<"pagetranspose",  &pagetranspose>(),
