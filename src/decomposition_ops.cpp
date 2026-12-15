@@ -25,8 +25,8 @@ using keel::linalg::DecompKind;
 
 const DecompositionPayload &requireDecompConst(const Value &v, const char *caller)
 {
-    if (v.isObject() && v.objectClassNameRef() == kDecompClass) {
-        if (const auto *st = v.objectStateConst(); st && st->native)
+    if (v.isObject() && numkit::objects::classNameRef(v) == kDecompClass) {
+        if (const auto *st = numkit::objects::stateConst(v); st && st->native)
             return *static_cast<const DecompositionPayload *>(st->native.get());
     }
     auto msg = keel::format("{}: invalid decomposition object", caller);
@@ -35,8 +35,8 @@ const DecompositionPayload &requireDecompConst(const Value &v, const char *calle
 
 DecompositionPayload &requireDecompMut(Value &v, const char *caller)
 {
-    if (v.isObject() && v.objectClassNameRef() == kDecompClass) {
-        if (auto *st = v.objectStateMut(); st && st->native)
+    if (v.isObject() && numkit::objects::classNameRef(v) == kDecompClass) {
+        if (auto *st = numkit::objects::stateMut(v); st && st->native)
             return *static_cast<DecompositionPayload *>(st->native.get());
     }
     auto msg = keel::format("{}: invalid decomposition object", caller);
@@ -45,7 +45,7 @@ DecompositionPayload &requireDecompMut(Value &v, const char *caller)
 
 bool isDecompObject(const Value &v) noexcept
 {
-    return v.isObject() && v.objectClassNameRef() == kDecompClass;
+    return v.isObject() && numkit::objects::classNameRef(v) == kDecompClass;
 }
 
 Value makeDecompValue(keel::Arc<DecompositionPayload> payload, keel::Allocator *mr)
@@ -53,7 +53,7 @@ Value makeDecompValue(keel::Arc<DecompositionPayload> payload, keel::Allocator *
     auto *a = mr ? mr : keel::default_allocator();
     auto st = keel::make_arc_in<ObjectState>(a, a);
     st->native = keel::move(payload);
-    return Value::object(kDecompClass, keel::move(st), /*isHandle=*/false, a);
+    return numkit::objects::create(kDecompClass, keel::move(st), /*isHandle=*/false, a);
 }
 
 Value cloneDecompWithChanges(const DecompositionPayload &src, bool isConjTrans,

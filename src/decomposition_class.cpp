@@ -367,7 +367,7 @@ bool propSetDecomp(Value &self, keel::StringRef name, const Value &val, CallCont
 
 keel::String dispDecomp(const Value &self)
 {
-    if (self.objectCount() != 1u)
+    if (numkit::objects::count(self) != 1u)
         return {};
     const auto &p = requireDecompConst(self, "decomposition");
     const auto &f = *p.factors;

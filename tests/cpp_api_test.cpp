@@ -13,6 +13,7 @@
 #include <numkit/value/error.hpp>
 #include <numkit/value/value.hpp>
 #include <numkit/value/subscripts.hpp>
+#include <numkit/value/object.hpp>
 
 #include <initializer_list>
 
@@ -338,7 +339,7 @@ TEST(LinalgCppApiTest, DecompositionClassViaPluginContext)
     ctx.invoke("", "decomposition", keel::ArrayRef<Value>(&A, 1u), 1u,
                keel::MutArrayRef<Value>(&d, 1u));
     ASSERT_TRUE(d.isObject());
-    EXPECT_EQ(d.objectClassNameRef(), "decomposition");
+    EXPECT_EQ(numkit::objects::classNameRef(d), "decomposition");
 
     const Value solveArgs[2] = {d, b};
     Value x;

@@ -19,6 +19,7 @@
 #include <numkit/value/error.hpp>
 #include <numkit/value/value.hpp>
 #include <numkit/value/value_factory.hpp>
+#include <numkit/value/fn_handle.hpp>
 
 namespace numkit::linalg {
 
@@ -329,7 +330,7 @@ Value funm(const Value &a, const Value &fn, PluginContext *ctx, keel::Allocator 
     if (fn.isText()) {
         knownName = fn.asStringRef();
     } else if (fn.isFuncHandle()) {
-        knownName = fn.funcHandleNameRef();
+        knownName = fn_handle::nameRef(fn);
     } else {
         throw Error("funm: second argument must be a function handle or function name",
                     0, 0, "funm", "", "numkit:funm:badFun");
@@ -342,7 +343,7 @@ Value funm(const Value &a, const Value &fn, PluginContext *ctx, keel::Allocator 
     }
 
     PluginContext::requireContext(ctx, "funm", mr);
-    Value handle = fn.isFuncHandle() ? fn : Value::funcHandle(knownName, mr);
+    Value handle = fn.isFuncHandle() ? fn : fn_handle::create(knownName, mr);
     auto evalScalarFn = [&](keel::c64 z) -> keel::c64 {
         Value x = (z.imag() == 0.0) ? Value::scalar(z.real(), mr)
                                     : Value::complexScalar(z.real(), z.imag(), mr);
