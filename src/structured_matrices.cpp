@@ -80,7 +80,7 @@ inline Value applyFloatClassname(Value m, const Value &clsVal, const char *fn, k
     keel::String cls = clsVal.toString();
     cls.to_ascii_lower_in_place();
     if (cls == "double") return m;
-    if (cls == "single") return numkit::narrowDoubleToSingle(m, mr);
+    if (cls == "single") return numkit::coerce::narrowDoubleToSingle(m, mr);
     throw Error(keel::format("{}: classname must be 'double' or 'single'", fn),
                 0, 0, fn, "", keel::format("numkit:{}:invalidClass", fn));
 }
@@ -90,15 +90,15 @@ Value convertDenseBlkdiagBlock(const Value &v, ValueType targetType, keel::Alloc
     if (v.type() == targetType) return v;
     if (targetType == ValueType::COMPLEX) {
         Value tmp = v.isComplex() ? v : numkit::cast(v, "double", mr);
-        if (!tmp.isComplex()) promoteToComplex(tmp, mr);
+        if (!tmp.isComplex()) coerce::promoteToComplex(tmp, mr);
         return tmp;
     }
     if (targetType == ValueType::COMPLEX_SINGLE) {
         if (v.type() == ValueType::COMPLEX)
-            return numkit::narrowDoubleToSingle(v, mr);
+            return numkit::coerce::narrowDoubleToSingle(v, mr);
         Value tmp = numkit::cast(v, "double", mr);
-        if (!tmp.isComplex()) promoteToComplex(tmp, mr);
-        return numkit::narrowDoubleToSingle(tmp, mr);
+        if (!tmp.isComplex()) coerce::promoteToComplex(tmp, mr);
+        return numkit::coerce::narrowDoubleToSingle(tmp, mr);
     }
     return numkit::cast(v, mtypeName(targetType), mr);
 }
@@ -424,10 +424,10 @@ Value hadamard(const Value &n, const Value &classname, keel::Allocator *mr)
     keel::String cls = classname.toString();
     cls.to_ascii_lower_in_place();
     if (cls == "double") return m;
-    if (cls == "single") return numkit::narrowDoubleToSingle(m, mr);
-    if (cls == "int8")   return convertSaturateRound(m, ValueType::INT8, mr);
-    if (cls == "int16")  return convertSaturateRound(m, ValueType::INT16, mr);
-    if (cls == "int32")  return convertSaturateRound(m, ValueType::INT32, mr);
+    if (cls == "single") return numkit::coerce::narrowDoubleToSingle(m, mr);
+    if (cls == "int8")   return coerce::convertSaturateRound(m, ValueType::INT8, mr);
+    if (cls == "int16")  return coerce::convertSaturateRound(m, ValueType::INT16, mr);
+    if (cls == "int32")  return coerce::convertSaturateRound(m, ValueType::INT32, mr);
     throw Error("hadamard: classname must be 'double', 'single', 'int8', 'int16', or 'int32'",
                 0, 0, "hadamard", "", "numkit:hadamard:invalidClass");
 }
@@ -468,7 +468,7 @@ Value toeplitz(const Value &cV, const Value &rV, keel::Allocator *mr)
         auto out = Value::matrixUninit(m, n, ValueType::COMPLEX, mr);
         keel::linalg::toeplitz_complex(
             c, r, single1, mutMatView<keel::c64>(out.dataMut<keel::c64>(), m, n));
-        return anySingle ? numkit::narrowDoubleToSingle(out, mr) : out;
+        return anySingle ? numkit::coerce::narrowDoubleToSingle(out, mr) : out;
     }
 
     const keel::ArrayRef<keel::f64> c = coerce::viewDouble(cV, scratch);
@@ -507,7 +507,7 @@ Value hankel(const Value &cV, const Value &rV, keel::Allocator *mr)
         auto out = Value::matrixUninit(m, n, ValueType::COMPLEX, mr);
         keel::linalg::hankel_complex(
             c, r, mutMatView<keel::c64>(out.dataMut<keel::c64>(), m, n));
-        return anySingle ? numkit::narrowDoubleToSingle(out, mr) : out;
+        return anySingle ? numkit::coerce::narrowDoubleToSingle(out, mr) : out;
     }
 
     const keel::ArrayRef<keel::f64> c = coerce::viewDouble(cV, scratch);
@@ -540,12 +540,12 @@ Value vander(const Value &v, keel::Allocator *mr)
         keel::Array<keel::usize> rIdx(n, scratch.allocator());
         keel::iota(rIdx.as_mut_ref(), keel::usize{0});
         fillVanderComplexCols(n - 1u, n, vv.data(), m.dataMut<keel::c64>(), rIdx.as_ref());
-        return numkit::narrowDoubleToSingleIf(m, wantSingle, mr);
+        return numkit::coerce::narrowDoubleToSingleIf(m, wantSingle, mr);
     }
     const keel::ArrayRef<keel::f64> vv = coerce::viewDouble(v, scratch);
     auto m = Value::matrixUninit(n, n, ValueType::DOUBLE, mr);
     keel::linalg::vandermonde(vv, mutMatView<keel::f64>(m.dataMut<keel::f64>(), n, n));
-    return numkit::narrowDoubleToSingleIf(m, wantSingle, mr);
+    return numkit::coerce::narrowDoubleToSingleIf(m, wantSingle, mr);
 }
 
 Value compan(const Value &p, keel::Allocator *mr)
@@ -578,7 +578,7 @@ Value compan(const Value &p, keel::Allocator *mr)
             if (j + 1u < n)
                 mp[j * n + (j + 1u)] = keel::c64(1.0, 0.0);
         });
-        return numkit::narrowDoubleToSingleIf(m, wantSingle, mr);
+        return numkit::coerce::narrowDoubleToSingleIf(m, wantSingle, mr);
     }
     const keel::ArrayRef<keel::f64> pv = coerce::viewDouble(p, scratch);
     auto m = Value::matrixUninit(n, n, ValueType::DOUBLE, mr);
@@ -587,7 +587,7 @@ Value compan(const Value &p, keel::Allocator *mr)
     if (!err.is_ok())
         throw Error("compan: leading coefficient must be non-zero",
                     0, 0, "compan", "", "numkit:compan:zeroLead");
-    return numkit::narrowDoubleToSingleIf(m, wantSingle, mr);
+    return numkit::coerce::narrowDoubleToSingleIf(m, wantSingle, mr);
 }
 
 } // namespace numkit::linalg

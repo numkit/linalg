@@ -223,11 +223,11 @@ Value mtimesTransposed(const Value &a, keel::u8 transA, const Value &b, keel::u8
     }
 
     if (a.type() == ValueType::LOGICAL || b.type() == ValueType::LOGICAL)
-        return mtimesTransposed(a.isLogical() ? numkit::toDoubleArray(a, p) : a, transA,
-                                b.isLogical() ? numkit::toDoubleArray(b, p) : b, transB, p);
+        return mtimesTransposed(a.isLogical() ? numkit::coerce::toDoubleValue(a, p) : a, transA,
+                                b.isLogical() ? numkit::coerce::toDoubleValue(b, p) : b, transB, p);
     if (a.type() == ValueType::CHAR || b.type() == ValueType::CHAR)
-        return mtimesTransposed(a.isChar() ? numkit::toDoubleArray(a, p) : a, transA,
-                                b.isChar() ? numkit::toDoubleArray(b, p) : b, transB, p);
+        return mtimesTransposed(a.isChar() ? numkit::coerce::toDoubleValue(a, p) : a, transA,
+                                b.isChar() ? numkit::coerce::toDoubleValue(b, p) : b, transB, p);
 
     if ((a.dims().is3D() || b.dims().is3D() || a.dims().ndim() > 2 || b.dims().ndim() > 2)
         && !a.isScalar() && !b.isScalar()) {
@@ -436,11 +436,11 @@ Value mrdivide(const Value &a, const Value &b, keel::Allocator *mr)
     argcheck::require(a, "mrdivide", "A", 1, argcheck::kNumericLogicalChar);
     argcheck::require(b, "mrdivide", "B", 2, argcheck::kNumericLogicalChar);
     if (a.type() == ValueType::LOGICAL || b.type() == ValueType::LOGICAL)
-        return mrdivide(a.isLogical() ? numkit::toDoubleArray(a, p) : a,
-                        b.isLogical() ? numkit::toDoubleArray(b, p) : b, p);
+        return mrdivide(a.isLogical() ? numkit::coerce::toDoubleValue(a, p) : a,
+                        b.isLogical() ? numkit::coerce::toDoubleValue(b, p) : b, p);
     if (a.type() == ValueType::CHAR || b.type() == ValueType::CHAR)
-        return mrdivide(a.isChar() ? numkit::toDoubleArray(a, p) : a,
-                        b.isChar() ? numkit::toDoubleArray(b, p) : b, p);
+        return mrdivide(a.isChar() ? numkit::coerce::toDoubleValue(a, p) : a,
+                        b.isChar() ? numkit::coerce::toDoubleValue(b, p) : b, p);
     if (a.isScalar() || b.isScalar()) {
         auto r = numkit::dispatchIntegerBinaryOp(a, b, [](auto x, auto y) { return keel::sat_div_round(x, y); }, p);
         if (!r.isUnset()) return r;
@@ -475,11 +475,11 @@ Value mldivide(const Value &a, const Value &b, keel::Allocator *mr)
     argcheck::require(a, "mldivide", "A", 1, argcheck::kNumericLogicalChar);
     argcheck::require(b, "mldivide", "B", 2, argcheck::kNumericLogicalChar);
     if (a.type() == ValueType::LOGICAL || b.type() == ValueType::LOGICAL)
-        return mldivide(a.isLogical() ? numkit::toDoubleArray(a, p) : a,
-                        b.isLogical() ? numkit::toDoubleArray(b, p) : b, p);
+        return mldivide(a.isLogical() ? numkit::coerce::toDoubleValue(a, p) : a,
+                        b.isLogical() ? numkit::coerce::toDoubleValue(b, p) : b, p);
     if (a.type() == ValueType::CHAR || b.type() == ValueType::CHAR)
-        return mldivide(a.isChar() ? numkit::toDoubleArray(a, p) : a,
-                        b.isChar() ? numkit::toDoubleArray(b, p) : b, p);
+        return mldivide(a.isChar() ? numkit::coerce::toDoubleValue(a, p) : a,
+                        b.isChar() ? numkit::coerce::toDoubleValue(b, p) : b, p);
     if (a.isScalar() && b.isScalar()) {
         if (a.isComplex() || b.isComplex()) {
             const bool outSingle = (a.type() == ValueType::COMPLEX_SINGLE || a.type() == ValueType::SINGLE ||
@@ -512,11 +512,11 @@ Value mpower(const Value &a, const Value &b, keel::Allocator *mr)
     if (a.isEmpty() || b.isEmpty())
         return numkit::emptyArithResult(a, b, p);
     if (a.type() == ValueType::LOGICAL || b.type() == ValueType::LOGICAL)
-        return mpower(a.isLogical() ? numkit::toDoubleArray(a, p) : a,
-                      b.isLogical() ? numkit::toDoubleArray(b, p) : b, p);
+        return mpower(a.isLogical() ? numkit::coerce::toDoubleValue(a, p) : a,
+                      b.isLogical() ? numkit::coerce::toDoubleValue(b, p) : b, p);
     if (a.type() == ValueType::CHAR || b.type() == ValueType::CHAR)
-        return mpower(a.isChar() ? numkit::toDoubleArray(a, p) : a,
-                      b.isChar() ? numkit::toDoubleArray(b, p) : b, p);
+        return mpower(a.isChar() ? numkit::coerce::toDoubleValue(a, p) : a,
+                      b.isChar() ? numkit::coerce::toDoubleValue(b, p) : b, p);
     if (a.isScalar() && b.isScalar()) {
         if (numkit::isIntegerType(a.type()) || numkit::isIntegerType(b.type()))
             return numkit::math::elementPower(a, b, p);
@@ -576,11 +576,11 @@ Value mpower(const Value &a, const Value &b, keel::Allocator *mr)
                     if (err.code == keel::ErrorCode::Singular) {
                         keel::fill_n(out.dataMut<keel::c64>(), r * r,
                                      keel::c64(keel::Limits<keel::f64>::infinity(), 0.0));
-                        return numkit::narrowDoubleToSingleIf(numkit::narrowComplexIfReal(out, p), wantSingle, p);
+                        return numkit::coerce::narrowDoubleToSingleIf(numkit::coerce::narrowComplex(out, p), wantSingle, p);
                     }
                     throw Error("mpower: matrix power computation failed", 0, 0, "power", "", "numkit:power:failed");
                 }
-                return numkit::narrowDoubleToSingleIf(numkit::narrowComplexIfReal(out, p), wantSingle, p);
+                return numkit::coerce::narrowDoubleToSingleIf(numkit::coerce::narrowComplex(out, p), wantSingle, p);
             }
             Value out = Value::matrixUninit(r, r, ValueType::DOUBLE, p);
             const keel::Error err = keel::linalg::matpow_int(
@@ -590,11 +590,11 @@ Value mpower(const Value &a, const Value &b, keel::Allocator *mr)
             if (!err.is_ok()) {
                 if (err.code == keel::ErrorCode::Singular) {
                     keel::fill_n(out.dataMut<keel::f64>(), r * r, keel::Limits<keel::f64>::infinity());
-                    return numkit::narrowDoubleToSingleIf(out, wantSingle, p);
+                    return numkit::coerce::narrowDoubleToSingleIf(out, wantSingle, p);
                 }
                 throw Error("mpower: matrix power computation failed", 0, 0, "power", "", "numkit:power:failed");
             }
-            return numkit::narrowDoubleToSingleIf(out, wantSingle, p);
+            return numkit::coerce::narrowDoubleToSingleIf(out, wantSingle, p);
         }
         const keel::c64 expC = bCplx ? coerce::toComplex(b) : keel::c64(bs, 0.0);
         const bool realOperands = !a.isComplex() && !bCplx;
@@ -648,7 +648,7 @@ Value mpower(const Value &a, const Value &b, keel::Allocator *mr)
                     keel::MutMatRef<keel::f64>({out.dataMut<keel::f64>(), n * n}, n, n),
                     scratch.allocator());
                 if (!err.is_ok()) throwScalarMatpowErr(err);
-                return numkit::narrowDoubleToSingleIf(out, outSingle, p);
+                return numkit::coerce::narrowDoubleToSingleIf(out, outSingle, p);
             }
         }
         Value out = createComplexMatrixUninit(n, n, p);
@@ -657,7 +657,7 @@ Value mpower(const Value &a, const Value &b, keel::Allocator *mr)
             keel::MutMatRef<keel::c64>({out.dataMut<keel::c64>(), n * n}, n, n),
             scratch.allocator());
         if (!err.is_ok()) throwScalarMatpowErr(err);
-        return numkit::narrowDoubleToSingleIf(numkit::coerce::narrowComplex(keel::move(out), p), outSingle, p);
+        return numkit::coerce::narrowDoubleToSingleIf(numkit::coerce::narrowComplex(keel::move(out), p), outSingle, p);
     }
     throw Error("Matrix power not implemented", 0, 0, "power", "",
                 "numkit:power:notImplemented");

@@ -72,8 +72,8 @@ void ordschur_select(const Value &u, const Value &t, const Value &select,
             keel::MutMatRef<keel::f64>({U_out.dataMut<keel::f64>(), n * n}, n, n),
             keel::MutMatRef<keel::f64>({T_out.dataMut<keel::f64>(), n * n}, n, n),
             mr));
-        if (!outs.empty()) outs[0] = numkit::narrowDoubleToSingleIf(U_out, wantSingle, mr);
-        if (outs.size() >= 2u) outs[1] = numkit::narrowDoubleToSingleIf(T_out, wantSingle, mr);
+        if (!outs.empty()) outs[0] = numkit::coerce::narrowDoubleToSingleIf(U_out, wantSingle, mr);
+        if (outs.size() >= 2u) outs[1] = numkit::coerce::narrowDoubleToSingleIf(T_out, wantSingle, mr);
         return;
     }
 
@@ -91,8 +91,8 @@ void ordschur_select(const Value &u, const Value &t, const Value &select,
         keel::MutMatRef<keel::c64>({Tc, n * n}, n, n),
         mr));
 
-    if (!outs.empty()) outs[0] = numkit::narrowDoubleToSingleIf(numkit::narrowComplexIfReal(U_out, mr), wantSingle, mr);
-    if (outs.size() >= 2u) outs[1] = numkit::narrowDoubleToSingleIf(numkit::narrowComplexIfReal(T_out, mr), wantSingle, mr);
+    if (!outs.empty()) outs[0] = numkit::coerce::narrowDoubleToSingleIf(numkit::coerce::narrowComplex(U_out, mr), wantSingle, mr);
+    if (outs.size() >= 2u) outs[1] = numkit::coerce::narrowDoubleToSingleIf(numkit::coerce::narrowComplex(T_out, mr), wantSingle, mr);
 }
 
 void ordschur_domain(const Value &u, const Value &t, keel::StringRef domain,

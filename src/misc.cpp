@@ -53,7 +53,7 @@ void rref(const Value &a, const Value &tol, keel::MutArrayRef<Value> outs, keel:
         return;
     }
 
-    const Value Aw = numkit::widenSingleToDouble(a, mr);
+    const Value Aw = numkit::coerce::widenSingleToDouble(a, mr);
     keel::ArenaTemp scratch = keel::get_scratch(mr);
     keel::Array<keel::usize> piv_cols(keel::min(M, N), scratch.allocator());
 
@@ -66,9 +66,9 @@ void rref(const Value &a, const Value &tol, keel::MutArrayRef<Value> outs, keel:
             keel::MutMatRef<keel::c64>({R.dataMut<keel::c64>(), M * N}, M, N),
             cutoff,
             keel::MutArrayRef<keel::usize>(piv_cols.data(), piv_cols.size())).value_or(0);
-        R = numkit::narrowComplexIfReal(R, mr);
+        R = numkit::coerce::narrowComplex(R, mr);
         if (!outs.empty())
-            outs[0] = numkit::narrowDoubleToSingleIf(R, wantSingle, mr);
+            outs[0] = numkit::coerce::narrowDoubleToSingleIf(R, wantSingle, mr);
         if (outs.size() >= 2u) {
             outs[1] = (rankVal == 0u)
                 ? Value::matrix(0u, 0u, ValueType::DOUBLE, mr)
@@ -87,7 +87,7 @@ void rref(const Value &a, const Value &tol, keel::MutArrayRef<Value> outs, keel:
         keel::MutArrayRef<keel::usize>(piv_cols.data(), piv_cols.size())).value_or(0);
 
     if (!outs.empty())
-        outs[0] = numkit::narrowDoubleToSingleIf(R, wantSingle, mr);
+        outs[0] = numkit::coerce::narrowDoubleToSingleIf(R, wantSingle, mr);
     if (outs.size() >= 2u) {
         outs[1] = (rankVal == 0u)
             ? Value::matrix(0u, 0u, ValueType::DOUBLE, mr)
@@ -115,8 +115,8 @@ void planerot(const Value &x, keel::MutArrayRef<Value> outs, keel::Allocator *mr
         xyv,
         keel::MutMatRef<keel::f64>({G.dataMut<keel::f64>(), 4u}, 2u, 2u),
         needY ? keel::MutArrayRef<keel::f64>(yo.dataMut<keel::f64>(), 2u) : keel::MutArrayRef<keel::f64>{}));
-    if (!outs.empty()) outs[0] = numkit::narrowDoubleToSingleIf(G, wantSingle, mr);
-    if (needY) outs[1] = numkit::narrowDoubleToSingleIf(yo, wantSingle, mr);
+    if (!outs.empty()) outs[0] = numkit::coerce::narrowDoubleToSingleIf(G, wantSingle, mr);
+    if (needY) outs[1] = numkit::coerce::narrowDoubleToSingleIf(yo, wantSingle, mr);
 }
 
 } // namespace numkit::linalg

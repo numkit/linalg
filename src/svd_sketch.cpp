@@ -14,6 +14,7 @@
 #include <numkit/value/error.hpp>
 #include <numkit/value/value.hpp>
 #include <numkit/value/value_factory.hpp>
+#include <numkit/value/coercions.hpp>
 
 #include "linalg_internal.hpp"
 
@@ -38,7 +39,7 @@ void svdsketch(const Value &a, const Value &tol, keel::MutArrayRef<Value> outs, 
         return;
     }
 
-    Value Aw = numkit::widenSingleToDouble(a, mr);
+    Value Aw = numkit::coerce::widenSingleToDouble(a, mr);
     const keel::usize l = keel::min(min_mn, keel::as<keel::usize>(15));
 
     keel::ArenaTemp scratch = keel::get_scratch(mr);
@@ -71,9 +72,9 @@ void svdsketch(const Value &a, const Value &tol, keel::MutArrayRef<Value> outs, 
     keel::copy_n(vBuf.data(), n * rankVal, Vr.dataMut<keel::f64>());
     auto Sr = fromDiag(sBuf.as_ref().slice(0u, rankVal), mr);
 
-    if (!outs.empty()) outs[0] = numkit::narrowDoubleToSingleIf(Ur, wantSingle, mr);
-    if (outs.size() >= 2u) outs[1] = numkit::narrowDoubleToSingleIf(Sr, wantSingle, mr);
-    if (outs.size() >= 3u) outs[2] = numkit::narrowDoubleToSingleIf(Vr, wantSingle, mr);
+    if (!outs.empty()) outs[0] = numkit::coerce::narrowDoubleToSingleIf(Ur, wantSingle, mr);
+    if (outs.size() >= 2u) outs[1] = numkit::coerce::narrowDoubleToSingleIf(Sr, wantSingle, mr);
+    if (outs.size() >= 3u) outs[2] = numkit::coerce::narrowDoubleToSingleIf(Vr, wantSingle, mr);
 }
 
 void svdappend(const Value &u, const Value &s, const Value &v,
@@ -92,10 +93,10 @@ void svdappend(const Value &u, const Value &s, const Value &v,
 
     const bool wantSingle = u.type() == ValueType::SINGLE || s.type() == ValueType::SINGLE
         || v.type() == ValueType::SINGLE || a_new.type() == ValueType::SINGLE;
-    Value Uw = numkit::widenSingleToDouble(u, mr);
-    Value Sw = numkit::widenSingleToDouble(s, mr);
-    Value Vw = numkit::widenSingleToDouble(v, mr);
-    Value A_neww = numkit::widenSingleToDouble(a_new, mr);
+    Value Uw = numkit::coerce::widenSingleToDouble(u, mr);
+    Value Sw = numkit::coerce::widenSingleToDouble(s, mr);
+    Value Vw = numkit::coerce::widenSingleToDouble(v, mr);
+    Value A_neww = numkit::coerce::widenSingleToDouble(a_new, mr);
 
     const keel::usize dim = k + p;
     const keel::usize n_new = n + p;
@@ -119,9 +120,9 @@ void svdappend(const Value &u, const Value &s, const Value &v,
 
     auto S_out = fromDiag(sVec.as_ref(), mr);
 
-    if (!outs.empty()) outs[0] = numkit::narrowDoubleToSingleIf(U_out, wantSingle, mr);
-    if (outs.size() >= 2u) outs[1] = numkit::narrowDoubleToSingleIf(S_out, wantSingle, mr);
-    if (outs.size() >= 3u) outs[2] = numkit::narrowDoubleToSingleIf(V_out, wantSingle, mr);
+    if (!outs.empty()) outs[0] = numkit::coerce::narrowDoubleToSingleIf(U_out, wantSingle, mr);
+    if (outs.size() >= 2u) outs[1] = numkit::coerce::narrowDoubleToSingleIf(S_out, wantSingle, mr);
+    if (outs.size() >= 3u) outs[2] = numkit::coerce::narrowDoubleToSingleIf(V_out, wantSingle, mr);
 }
 
 } // namespace numkit::linalg

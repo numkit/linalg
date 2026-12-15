@@ -27,14 +27,14 @@ Value norm_value(const Value &x, keel::f64 p, keel::Allocator *mr)
     argcheck::requireFloat(x, "norm", "x", 1);
     const bool wantSingle = detail::isSingleFloat(x);
     if (x.numel() == 0)
-        return numkit::narrowDoubleToSingleIf(Value::scalar(0.0, mr), wantSingle, mr);
+        return numkit::coerce::narrowDoubleToSingleIf(Value::scalar(0.0, mr), wantSingle, mr);
 
     keel::ArenaTemp scratch = keel::get_scratch(mr);
     if (x.dims().isVector()) {
         const keel::f64 res = x.isComplex()
             ? keel::linalg::vector_p_norm(coerce::viewComplex(x, scratch), p)
             : keel::linalg::vector_p_norm(coerce::viewDouble(x, scratch), p);
-        return numkit::narrowDoubleToSingleIf(Value::scalar(res, mr), wantSingle, mr);
+        return numkit::coerce::narrowDoubleToSingleIf(Value::scalar(res, mr), wantSingle, mr);
     }
 
     if (x.dims().ndim() != 2)
@@ -44,15 +44,15 @@ Value norm_value(const Value &x, keel::f64 p, keel::Allocator *mr)
     if (p == 2.0) {
         auto sv = detail::svd_values(x, mr);
         if (sv.numel() == 0)
-            return numkit::narrowDoubleToSingleIf(Value::scalar(0.0, mr), wantSingle, mr);
+            return numkit::coerce::narrowDoubleToSingleIf(Value::scalar(0.0, mr), wantSingle, mr);
         const keel::f64 s0 = coerce::viewDouble(sv, scratch)[0];
-        return numkit::narrowDoubleToSingleIf(Value::scalar(s0, mr), wantSingle, mr);
+        return numkit::coerce::narrowDoubleToSingleIf(Value::scalar(s0, mr), wantSingle, mr);
     }
     if (p == 1.0) {
         const keel::f64 mx = x.isComplex()
             ? keel::linalg::matrix_norm_1(coerce::viewMatComplex(x, scratch))
             : keel::linalg::matrix_norm_1(coerce::viewMatDouble(x, scratch));
-        return numkit::narrowDoubleToSingleIf(Value::scalar(mx, mr), wantSingle, mr);
+        return numkit::coerce::narrowDoubleToSingleIf(Value::scalar(mx, mr), wantSingle, mr);
     }
     throw Error("norm: matrix p-norms only support 1, 2, inf, 'fro'",
                 0, 0, "norm", "", "numkit:norm:badP");
@@ -63,14 +63,14 @@ Value norm_inf(const Value &x, keel::Allocator *mr)
     argcheck::requireFloat(x, "norm", "x", 1);
     const bool wantSingle = detail::isSingleFloat(x);
     if (x.numel() == 0)
-        return numkit::narrowDoubleToSingleIf(Value::scalar(0.0, mr), wantSingle, mr);
+        return numkit::coerce::narrowDoubleToSingleIf(Value::scalar(0.0, mr), wantSingle, mr);
     keel::ArenaTemp scratch = keel::get_scratch(mr);
     if (x.dims().isVector()) {
         const keel::f64 inf = keel::Limits<keel::f64>::infinity();
         const keel::f64 mx = x.isComplex()
             ? keel::linalg::vector_p_norm(coerce::viewComplex(x, scratch), inf)
             : keel::linalg::vector_p_norm(coerce::viewDouble(x, scratch), inf);
-        return numkit::narrowDoubleToSingleIf(Value::scalar(mx, mr), wantSingle, mr);
+        return numkit::coerce::narrowDoubleToSingleIf(Value::scalar(mx, mr), wantSingle, mr);
     }
     if (x.dims().ndim() != 2)
         throw Error("norm: input must be vector or 2D matrix",
@@ -78,7 +78,7 @@ Value norm_inf(const Value &x, keel::Allocator *mr)
     const keel::f64 mx = x.isComplex()
         ? keel::linalg::matrix_norm_inf(coerce::viewMatComplex(x, scratch))
         : keel::linalg::matrix_norm_inf(coerce::viewMatDouble(x, scratch));
-    return numkit::narrowDoubleToSingleIf(Value::scalar(mx, mr), wantSingle, mr);
+    return numkit::coerce::narrowDoubleToSingleIf(Value::scalar(mx, mr), wantSingle, mr);
 }
 
 Value norm_fro(const Value &x, keel::Allocator *mr)
@@ -87,12 +87,12 @@ Value norm_fro(const Value &x, keel::Allocator *mr)
     const bool wantSingle = detail::isSingleFloat(x);
     const keel::usize n = x.numel();
     if (n == 0)
-        return numkit::narrowDoubleToSingleIf(Value::scalar(0.0, mr), wantSingle, mr);
+        return numkit::coerce::narrowDoubleToSingleIf(Value::scalar(0.0, mr), wantSingle, mr);
     keel::ArenaTemp scratch = keel::get_scratch(mr);
     const keel::f64 res = x.isComplex()
         ? keel::linalg::matrix_norm_fro(keel::MatRef<keel::c64>(coerce::viewComplex(x, scratch), n, 1u))
         : keel::linalg::matrix_norm_fro(keel::MatRef<keel::f64>(coerce::viewDouble(x, scratch), n, 1u));
-    return numkit::narrowDoubleToSingleIf(Value::scalar(res, mr), wantSingle, mr);
+    return numkit::coerce::narrowDoubleToSingleIf(Value::scalar(res, mr), wantSingle, mr);
 }
 
 Value vecnorm_impl(const Value &A, keel::f64 p, keel::i32 dim, keel::Allocator *mr)
@@ -116,7 +116,7 @@ Value vecnorm_impl(const Value &A, keel::f64 p, keel::i32 dim, keel::Allocator *
                     0, 0, "vecnorm", "", "numkit:vecnorm:BadDim");
 
     if (nd == 2 && dims.rows() == 0u && dims.cols() == 0u && A.numel() == 0u)
-        return numkit::narrowDoubleToSingleIf(Value::scalar(0.0, mr), wantSingle, mr);
+        return numkit::coerce::narrowDoubleToSingleIf(Value::scalar(0.0, mr), wantSingle, mr);
 
     const ValueType rtype = wantSingle ? ValueType::SINGLE : ValueType::DOUBLE;
     keel::ArenaTemp scratch = keel::get_scratch(mr);
@@ -133,7 +133,7 @@ Value vecnorm_impl(const Value &A, keel::f64 p, keel::i32 dim, keel::Allocator *
             const keel::ArrayRef<keel::f64> av = coerce::viewDouble(A, scratch);
             keel::linalg::vecnorm_2d(keel::MatRef<keel::f64>(av, 1u, A.numel()), p, 0u, outRef);
         }
-        return numkit::narrowDoubleToSingleIf(out, wantSingle, mr);
+        return numkit::coerce::narrowDoubleToSingleIf(out, wantSingle, mr);
     }
 
     const keel::usize axis = keel::as<keel::usize>(dim - 1);
@@ -152,7 +152,7 @@ Value vecnorm_impl(const Value &A, keel::f64 p, keel::i32 dim, keel::Allocator *
     const Dims outDims = dims.withDim(dim - 1, 1u);
     Value out = Value::forDims(outDims, ValueType::DOUBLE, mr);
     if (lead == 0u || trail == 0u || len == 0u)
-        return numkit::narrowDoubleToSingleIf(out, wantSingle, mr);
+        return numkit::coerce::narrowDoubleToSingleIf(out, wantSingle, mr);
 
     keel::Array<keel::usize> tIdx(trail, scratch.allocator());
     keel::iota(tIdx.as_mut_ref(), keel::usize{0});
@@ -173,7 +173,7 @@ Value vecnorm_impl(const Value &A, keel::f64 p, keel::i32 dim, keel::Allocator *
                 p, 1u, keel::MutArrayRef<keel::f64>(op + t * lead, lead));
         });
     }
-    return numkit::narrowDoubleToSingleIf(out, wantSingle, mr);
+    return numkit::coerce::narrowDoubleToSingleIf(out, wantSingle, mr);
 }
 
 } // namespace detail

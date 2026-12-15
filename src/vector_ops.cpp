@@ -25,7 +25,7 @@ namespace numkit::linalg {
 static Value narrowKronToInteger(const Value &d, ValueType vt,
                                  keel::Allocator *mr)
 {
-    return convertSaturateRound(d, vt, mr);
+    return coerce::convertSaturateRound(d, vt, mr);
 }
 
 static ValueType kronIntegerClass(const Value &a, const Value &b)
@@ -53,7 +53,7 @@ static ValueType crossIntegerClass(const Value &a, const Value &b)
 
 static Value crossToDouble(const Value &v, keel::Allocator *mr)
 {
-    return numkit::toDoubleArray(v, mr);
+    return numkit::coerce::toDoubleValue(v, mr);
 }
 
 static Value crossIntegerSaturating(const Value &a, const Value &b, keel::i32 crossDim,
@@ -87,7 +87,7 @@ static Value crossCore(const Value &a, const Value &b, keel::i32 crossDim,
         keel::linalg::cross_2d(
             coerce::viewMatComplex(a, scratch), coerce::viewMatComplex(b, scratch),
             axis, keel::MutMatRef<keel::c64>({outc.dataMut<keel::c64>(), nr * nc}, nr, nc));
-        return numkit::narrowDoubleToSingleIf(outc, wantSingle, mr);
+        return numkit::coerce::narrowDoubleToSingleIf(outc, wantSingle, mr);
     }
 
     const ValueType intClass = crossIntegerClass(a, b);
@@ -100,7 +100,7 @@ static Value crossCore(const Value &a, const Value &b, keel::i32 crossDim,
         keel::MatRef<keel::f64>({aHold.data<keel::f64>(), nr * nc}, nr, nc),
         keel::MatRef<keel::f64>({bHold.data<keel::f64>(), nr * nc}, nr, nc),
         axis, keel::MutMatRef<keel::f64>({out.dataMut<keel::f64>(), nr * nc}, nr, nc));
-    return numkit::narrowDoubleToSingleIf(out, wantSingle, mr);
+    return numkit::coerce::narrowDoubleToSingleIf(out, wantSingle, mr);
 }
 
 namespace detail {
@@ -147,13 +147,13 @@ Value dot_impl(const Value &a, const Value &b, keel::i32 dim, keel::Allocator *m
         if (cplx) {
             const keel::ArrayRef<keel::c64> av = coerce::viewComplex(a, scratch);
             const keel::ArrayRef<keel::c64> bv = coerce::viewComplex(b, scratch);
-            return numkit::narrowDoubleToSingleIf(
+            return numkit::coerce::narrowDoubleToSingleIf(
                 Value::complexScalar(keel::vmath::dot_conj<keel::c64>(bv.data(), av.data(), a.numel()), mr),
                 wantSingle, mr);
         }
         const keel::ArrayRef<keel::f64> av = coerce::viewDouble(a, scratch);
         const keel::ArrayRef<keel::f64> bv = coerce::viewDouble(b, scratch);
-        return numkit::narrowDoubleToSingleIf(
+        return numkit::coerce::narrowDoubleToSingleIf(
             Value::scalar(keel::vmath::dot<keel::f64>(av.data(), bv.data(), a.numel()), mr),
             wantSingle, mr);
     }
@@ -187,7 +187,7 @@ Value dot_impl(const Value &a, const Value &b, keel::i32 dim, keel::Allocator *m
     const Dims outDims = (dim <= nd) ? da.withDim(dim - 1, 1u) : da;
     Value out = Value::forDims(outDims, cplx ? ValueType::COMPLEX : ValueType::DOUBLE, mr);
     if (lead == 0u || trail == 0u || len == 0u)
-        return numkit::narrowDoubleToSingleIf(out, wantSingle, mr);
+        return numkit::coerce::narrowDoubleToSingleIf(out, wantSingle, mr);
 
     keel::Array<keel::usize> tIdx(trail, scratch.allocator());
     keel::iota(tIdx.as_mut_ref(), keel::usize{0});
@@ -202,7 +202,7 @@ Value dot_impl(const Value &a, const Value &b, keel::i32 dim, keel::Allocator *m
                 keel::MatRef<keel::c64>({bp + t * pageIn, pageIn}, lead, len),
                 1u, keel::MutArrayRef<keel::c64>(op + t * lead, lead));
         });
-        return numkit::narrowDoubleToSingleIf(out, wantSingle, mr);
+        return numkit::coerce::narrowDoubleToSingleIf(out, wantSingle, mr);
     }
 
     const keel::f64 *ap = coerce::viewDouble(a, scratch).data();
@@ -214,7 +214,7 @@ Value dot_impl(const Value &a, const Value &b, keel::i32 dim, keel::Allocator *m
             keel::MatRef<keel::f64>({bp + t * pageIn, pageIn}, lead, len),
             1u, keel::MutArrayRef<keel::f64>(op + t * lead, lead));
     });
-    return numkit::narrowDoubleToSingleIf(out, wantSingle, mr);
+    return numkit::coerce::narrowDoubleToSingleIf(out, wantSingle, mr);
 }
 
 } // namespace detail
@@ -273,12 +273,12 @@ Value kron(const Value &a, const Value &b, keel::Allocator *mr)
         auto outc = Value::matrix(rOut, cOut, ValueType::COMPLEX, mr);
         const bool wantSingle = detail::isSingleFloat(a) || detail::isSingleFloat(b);
         if (rOut == 0 || cOut == 0)
-            return numkit::narrowDoubleToSingleIf(numkit::coerce::narrowComplex(keel::move(outc), mr), wantSingle, mr);
+            return numkit::coerce::narrowDoubleToSingleIf(numkit::coerce::narrowComplex(keel::move(outc), mr), wantSingle, mr);
         keel::ArenaTemp scratch = keel::get_scratch(mr);
         keel::discard(keel::linalg::kron_2d(
             coerce::viewMatComplex(a, scratch), coerce::viewMatComplex(b, scratch),
             {{outc.dataMut<keel::c64>(), rOut * cOut}, rOut, cOut}));
-        return numkit::narrowDoubleToSingleIf(numkit::coerce::narrowComplex(keel::move(outc), mr), wantSingle, mr);
+        return numkit::coerce::narrowDoubleToSingleIf(numkit::coerce::narrowComplex(keel::move(outc), mr), wantSingle, mr);
     }
 
     const ValueType intClass = kronIntegerClass(a, b);
@@ -297,7 +297,7 @@ Value kron(const Value &a, const Value &b, keel::Allocator *mr)
     if (intClass != ValueType::DOUBLE)
         return numkit::coerce::narrowComplex(narrowKronToInteger(out, intClass, mr), mr);
     if (a.type() == ValueType::SINGLE || b.type() == ValueType::SINGLE)
-        return numkit::coerce::narrowComplex(numkit::narrowDoubleToSingle(out, mr), mr);
+        return numkit::coerce::narrowComplex(numkit::coerce::narrowDoubleToSingle(out, mr), mr);
     return numkit::coerce::narrowComplex(keel::move(out), mr);
 }
 

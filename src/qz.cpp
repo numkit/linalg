@@ -58,8 +58,8 @@ void qz(const Value &a, const Value &b, const Value &flag,
 
     keel::ArenaTemp scratch = keel::get_scratch(mr);
     if (wantReal && !a.isComplex() && !b.isComplex()) {
-        const Value Aw = numkit::widenSingleToDouble(a, scratch.allocator());
-        const Value Bw = numkit::widenSingleToDouble(b, scratch.allocator());
+        const Value Aw = numkit::coerce::widenSingleToDouble(a, scratch.allocator());
+        const Value Bw = numkit::coerce::widenSingleToDouble(b, scratch.allocator());
         auto AA_out = Value::matrix(n, n, ValueType::DOUBLE, mr);
         auto BB_out = Value::matrix(n, n, ValueType::DOUBLE, mr);
         auto Q_out  = Value::matrix(n, n, ValueType::DOUBLE, mr);
@@ -80,7 +80,7 @@ void qz(const Value &a, const Value &b, const Value &flag,
             keel::linalg::lapack::qz_real_eigenvectors(
                 n, AA_out.data<keel::f64>(), n, BB_out.data<keel::f64>(), n, Z_out.data<keel::f64>(), n,
                 V_out.dataMut<keel::c64>(), n, evals.data(), mr);
-            outs[4] = numkit::narrowDoubleToSingleIf(numkit::narrowComplexIfReal(V_out, mr), wantSingle, mr);
+            outs[4] = numkit::coerce::narrowDoubleToSingleIf(numkit::coerce::narrowComplex(V_out, mr), wantSingle, mr);
         }
         if (outs.size() >= 6u) {
             auto W_out = createComplexMatrix(n, n, mr);
@@ -90,12 +90,12 @@ void qz(const Value &a, const Value &b, const Value &flag,
                 coerce::viewMatComplex(Q_out, scratch),
                 keel::MutMatRef<keel::c64>({W_out.dataMut<keel::c64>(), n * n}, n, n),
                 mr));
-            outs[5] = numkit::narrowDoubleToSingleIf(numkit::narrowComplexIfReal(W_out, mr), wantSingle, mr);
+            outs[5] = numkit::coerce::narrowDoubleToSingleIf(numkit::coerce::narrowComplex(W_out, mr), wantSingle, mr);
         }
-        if (!outs.empty()) outs[0] = numkit::narrowDoubleToSingleIf(AA_out, wantSingle, mr);
-        if (outs.size() >= 2u) outs[1] = numkit::narrowDoubleToSingleIf(BB_out, wantSingle, mr);
-        if (outs.size() >= 3u) outs[2] = numkit::narrowDoubleToSingleIf(Q_out, wantSingle, mr);
-        if (outs.size() >= 4u) outs[3] = numkit::narrowDoubleToSingleIf(Z_out, wantSingle, mr);
+        if (!outs.empty()) outs[0] = numkit::coerce::narrowDoubleToSingleIf(AA_out, wantSingle, mr);
+        if (outs.size() >= 2u) outs[1] = numkit::coerce::narrowDoubleToSingleIf(BB_out, wantSingle, mr);
+        if (outs.size() >= 3u) outs[2] = numkit::coerce::narrowDoubleToSingleIf(Q_out, wantSingle, mr);
+        if (outs.size() >= 4u) outs[3] = numkit::coerce::narrowDoubleToSingleIf(Z_out, wantSingle, mr);
         return;
     }
 
@@ -128,7 +128,7 @@ void qz(const Value &a, const Value &b, const Value &flag,
             keel::MutMatRef<keel::c64>({V_out.dataMut<keel::c64>(), n * n}, n, n),
             keel::MutArrayRef<keel::c64>(evals.data(), n),
             mr));
-        outs[4] = numkit::narrowDoubleToSingleIf(numkit::narrowComplexIfReal(V_out, mr), wantSingle, mr);
+        outs[4] = numkit::coerce::narrowDoubleToSingleIf(numkit::coerce::narrowComplex(V_out, mr), wantSingle, mr);
     }
     if (outs.size() >= 6u) {
         auto W_out = createComplexMatrix(n, n, mr);
@@ -138,13 +138,13 @@ void qz(const Value &a, const Value &b, const Value &flag,
             keel::MatRef<keel::c64>({Q_out.data<keel::c64>(), n * n}, n, n),
             keel::MutMatRef<keel::c64>({W_out.dataMut<keel::c64>(), n * n}, n, n),
             mr));
-        outs[5] = numkit::narrowDoubleToSingleIf(numkit::narrowComplexIfReal(W_out, mr), wantSingle, mr);
+        outs[5] = numkit::coerce::narrowDoubleToSingleIf(numkit::coerce::narrowComplex(W_out, mr), wantSingle, mr);
     }
 
-    if (!outs.empty()) outs[0] = numkit::narrowDoubleToSingleIf(numkit::narrowComplexIfReal(AA_out, mr), wantSingle, mr);
-    if (outs.size() >= 2u) outs[1] = numkit::narrowDoubleToSingleIf(numkit::narrowComplexIfReal(BB_out, mr), wantSingle, mr);
-    if (outs.size() >= 3u) outs[2] = numkit::narrowDoubleToSingleIf(numkit::narrowComplexIfReal(Q_out, mr), wantSingle, mr);
-    if (outs.size() >= 4u) outs[3] = numkit::narrowDoubleToSingleIf(numkit::narrowComplexIfReal(Z_out, mr), wantSingle, mr);
+    if (!outs.empty()) outs[0] = numkit::coerce::narrowDoubleToSingleIf(numkit::coerce::narrowComplex(AA_out, mr), wantSingle, mr);
+    if (outs.size() >= 2u) outs[1] = numkit::coerce::narrowDoubleToSingleIf(numkit::coerce::narrowComplex(BB_out, mr), wantSingle, mr);
+    if (outs.size() >= 3u) outs[2] = numkit::coerce::narrowDoubleToSingleIf(numkit::coerce::narrowComplex(Q_out, mr), wantSingle, mr);
+    if (outs.size() >= 4u) outs[3] = numkit::coerce::narrowDoubleToSingleIf(numkit::coerce::narrowComplex(Z_out, mr), wantSingle, mr);
 }
 
 } // namespace numkit::linalg

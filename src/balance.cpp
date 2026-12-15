@@ -42,7 +42,7 @@ void balance(const Value &a, const Value &opt, keel::MutArrayRef<Value> outs, ke
     }
 
     const bool wantSingle = detail::isSingleFloat(a);
-    const Value Aw = numkit::widenSingleToDouble(a, mr);
+    const Value Aw = numkit::coerce::widenSingleToDouble(a, mr);
     Value B = Value::matrix(n, n, Aw.type(), mr);
     Value d_col;
     Value perm_col;
@@ -50,7 +50,7 @@ void balance(const Value &a, const Value &opt, keel::MutArrayRef<Value> outs, ke
     if (n == 0) {
         d_col = Value::matrix(0, 0, wantSingle ? ValueType::SINGLE : ValueType::DOUBLE, mr);
         perm_col = Value::matrix(0, 0, ValueType::DOUBLE, mr);
-        B = numkit::narrowDoubleToSingleIf(B, wantSingle, mr);
+        B = numkit::coerce::narrowDoubleToSingleIf(B, wantSingle, mr);
     } else {
         keel::ArenaTemp scratch = keel::get_scratch(mr);
         keel::Array<keel::f64> d(n, scratch.allocator());
@@ -73,8 +73,8 @@ void balance(const Value &a, const Value &opt, keel::MutArrayRef<Value> outs, ke
         }
 
         perm_col = fromIndices0Based(perm.as_ref(), /*asRow=*/false, mr);
-        d_col = numkit::narrowDoubleToSingleIf(fromCol(d.as_ref(), mr), wantSingle, mr);
-        B = numkit::narrowDoubleToSingleIf(B, wantSingle, mr);
+        d_col = numkit::coerce::narrowDoubleToSingleIf(fromCol(d.as_ref(), mr), wantSingle, mr);
+        B = numkit::coerce::narrowDoubleToSingleIf(B, wantSingle, mr);
     }
 
     if (outs.size() <= 1u) {
@@ -87,7 +87,7 @@ void balance(const Value &a, const Value &opt, keel::MutArrayRef<Value> outs, ke
         } else {
             keel::ArenaTemp scratch = keel::get_scratch(mr);
             Value T = fromDiag(coerce::viewDouble(d_col, scratch), n, n, ValueType::DOUBLE, mr);
-            outs[0] = numkit::narrowDoubleToSingleIf(T, wantSingle, mr);
+            outs[0] = numkit::coerce::narrowDoubleToSingleIf(T, wantSingle, mr);
         }
         outs[1] = keel::move(B);
         return;

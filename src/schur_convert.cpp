@@ -40,8 +40,8 @@ void cdf2rdf(const Value &v, const Value &d, keel::MutArrayRef<Value> outs, keel
         return;
     }
 
-    const Value vw = numkit::widenSingleToDouble(v, mr);
-    const Value dw = numkit::widenSingleToDouble(d, mr);
+    const Value vw = numkit::coerce::widenSingleToDouble(v, mr);
+    const Value dw = numkit::coerce::widenSingleToDouble(d, mr);
     keel::ArenaTemp scratch = keel::get_scratch(mr);
     auto Vv = coerce::viewComplex(vw, scratch);
     auto Dv = coerce::viewComplex(dw, scratch);
@@ -56,8 +56,8 @@ void cdf2rdf(const Value &v, const Value &d, keel::MutArrayRef<Value> outs, keel
         throw Error("cdf2rdf: complex eigenvalues must come in conjugate pairs",
                     0, 0, "cdf2rdf", "", "numkit:cdf2rdf:badPair");
     }
-    if (!outs.empty()) outs[0] = numkit::narrowDoubleToSingleIf(VRout, wantSingle, mr);
-    if (outs.size() >= 2u) outs[1] = numkit::narrowDoubleToSingleIf(DRout, wantSingle, mr);
+    if (!outs.empty()) outs[0] = numkit::coerce::narrowDoubleToSingleIf(VRout, wantSingle, mr);
+    if (outs.size() >= 2u) outs[1] = numkit::coerce::narrowDoubleToSingleIf(DRout, wantSingle, mr);
 }
 
 void rsf2csf(const Value &u, const Value &t, keel::MutArrayRef<Value> outs, keel::Allocator *mr)
@@ -75,13 +75,13 @@ void rsf2csf(const Value &u, const Value &t, keel::MutArrayRef<Value> outs, keel
                     0, 0, "rsf2csf", "", "numkit:rsf2csf:shapeMismatch");
     const bool wantSingle = detail::isSingleFloat(u) || detail::isSingleFloat(t);
     if (n == 0) {
-        if (!outs.empty()) outs[0] = numkit::narrowDoubleToSingleIf(Value::matrix(0, 0, ValueType::COMPLEX, mr), wantSingle, mr);
-        if (outs.size() >= 2u) outs[1] = numkit::narrowDoubleToSingleIf(Value::matrix(0, 0, ValueType::COMPLEX, mr), wantSingle, mr);
+        if (!outs.empty()) outs[0] = numkit::coerce::narrowDoubleToSingleIf(Value::matrix(0, 0, ValueType::COMPLEX, mr), wantSingle, mr);
+        if (outs.size() >= 2u) outs[1] = numkit::coerce::narrowDoubleToSingleIf(Value::matrix(0, 0, ValueType::COMPLEX, mr), wantSingle, mr);
         return;
     }
 
-    const Value uw = numkit::widenSingleToDouble(u, mr);
-    const Value tw = numkit::widenSingleToDouble(t, mr);
+    const Value uw = numkit::coerce::widenSingleToDouble(u, mr);
+    const Value tw = numkit::coerce::widenSingleToDouble(t, mr);
     keel::ArenaTemp scratch = keel::get_scratch(mr);
     auto Ur = coerce::viewMatDouble(uw, scratch);
     auto Tr = coerce::viewMatDouble(tw, scratch);
@@ -93,8 +93,8 @@ void rsf2csf(const Value &u, const Value &t, keel::MutArrayRef<Value> outs, keel
         Tr,
         keel::MutMatRef<keel::c64>({Uout.dataMut<keel::c64>(), n * n}, n, n),
         keel::MutMatRef<keel::c64>({Tout.dataMut<keel::c64>(), n * n}, n, n)));
-    if (!outs.empty()) outs[0] = numkit::narrowDoubleToSingleIf(Uout, wantSingle, mr);
-    if (outs.size() >= 2u) outs[1] = numkit::narrowDoubleToSingleIf(Tout, wantSingle, mr);
+    if (!outs.empty()) outs[0] = numkit::coerce::narrowDoubleToSingleIf(Uout, wantSingle, mr);
+    if (outs.size() >= 2u) outs[1] = numkit::coerce::narrowDoubleToSingleIf(Tout, wantSingle, mr);
 }
 
 } // namespace numkit::linalg

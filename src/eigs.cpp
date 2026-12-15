@@ -73,8 +73,8 @@ keel::Tuple<Value, Value> eigs_from_VD(const Value &V, const Value &D, keel::usi
         keel::MutMatRef<keel::c64>({Dk.dataMut<keel::c64>(), k * k}, k, k),
         scratch.allocator());
 
-    return {numkit::narrowDoubleToSingleIf(numkit::narrowComplexIfReal(Vk, mr), wantSingle, mr),
-            numkit::narrowDoubleToSingleIf(numkit::narrowComplexIfReal(Dk, mr), wantSingle, mr)};
+    return {numkit::coerce::narrowDoubleToSingleIf(numkit::coerce::narrowComplex(Vk, mr), wantSingle, mr),
+            numkit::coerce::narrowDoubleToSingleIf(numkit::coerce::narrowComplex(Dk, mr), wantSingle, mr)};
 }
 
 Value eigs_values_impl(const Value &A, keel::usize k, const Value &sigma, keel::Allocator *mr)
@@ -95,7 +95,7 @@ Value eigs_values_impl(const Value &A, keel::usize k, const Value &sigma, keel::
     keel::c64 shift(0.0, 0.0);
     parseSigmaOpt(sigma, mode, shift);
 
-    Value Aw = numkit::widenSingleToDouble(A, mr);
+    Value Aw = numkit::coerce::widenSingleToDouble(A, mr);
     Value ev = (Aw.isComplex() || !detail::isSymmetricApprox(Aw, 1e-10))
                    ? detail::eig_general_values(Aw, mr)
                    : detail::eig_values(Aw, mr);
@@ -107,7 +107,7 @@ Value eigs_values_impl(const Value &A, keel::usize k, const Value &sigma, keel::
         keel::MutArrayRef<keel::c64>(out.dataMut<keel::c64>(), k),
         scratch.allocator());
 
-    return numkit::narrowDoubleToSingleIf(numkit::narrowComplexIfReal(out, mr), wantSingle, mr);
+    return numkit::coerce::narrowDoubleToSingleIf(numkit::coerce::narrowComplex(out, mr), wantSingle, mr);
 }
 
 keel::Tuple<Value, Value> eigs_vd_impl(const Value &A, keel::usize k, const Value &sigma, keel::Allocator *mr)
@@ -127,7 +127,7 @@ keel::Tuple<Value, Value> eigs_vd_impl(const Value &A, keel::usize k, const Valu
     }
     if (k > n) k = n;
 
-    Value Aw = numkit::widenSingleToDouble(A, mr);
+    Value Aw = numkit::coerce::widenSingleToDouble(A, mr);
     auto [V, D] = eig_auto(Aw, mr);
     return eigs_from_VD(V, D, n, k, sigma, wantSingle, mr);
 }
@@ -278,12 +278,12 @@ void svds(const Value &a, const Value &k_val, const Value &sigma, const Value &o
             return;
         }
         if (k > min_mn) k = min_mn;
-        Value Aw = numkit::widenSingleToDouble(Ad, mr);
+        Value Aw = numkit::coerce::widenSingleToDouble(Ad, mr);
         Value sv = detail::svd_values(Aw, mr);
         const keel::usize offset = wantSmallest ? (min_mn - k) : 0u;
         Value out = Value::matrix(k, 1, ValueType::DOUBLE, mr);
         keel::copy(sv.data<keel::f64>() + offset, sv.data<keel::f64>() + offset + k, out.dataMut<keel::f64>());
-        if (!outs.empty()) outs[0] = numkit::narrowDoubleToSingleIf(out, wantSingle, mr);
+        if (!outs.empty()) outs[0] = numkit::coerce::narrowDoubleToSingleIf(out, wantSingle, mr);
         return;
     }
 
@@ -296,7 +296,7 @@ void svds(const Value &a, const Value &k_val, const Value &sigma, const Value &o
     }
     if (k > min_mn) k = min_mn;
 
-    Value Aw = numkit::widenSingleToDouble(Ad, mr);
+    Value Aw = numkit::coerce::widenSingleToDouble(Ad, mr);
     auto [U, S, V] = detail::svd_decompose(Aw, mr);
     const keel::usize offset = wantSmallest ? (min_mn - k) : 0u;
 
@@ -307,10 +307,10 @@ void svds(const Value &a, const Value &k_val, const Value &sigma, const Value &o
                                k, k, ValueType::DOUBLE, mr);
     Value Vk = sliceCols(V, offset, k, mr);
 
-    outs[0] = numkit::narrowDoubleToSingleIf(numkit::narrowComplexIfReal(Uk, mr), wantSingle, mr);
-    outs[1] = numkit::narrowDoubleToSingleIf(numkit::narrowComplexIfReal(Sk, mr), wantSingle, mr);
+    outs[0] = numkit::coerce::narrowDoubleToSingleIf(numkit::coerce::narrowComplex(Uk, mr), wantSingle, mr);
+    outs[1] = numkit::coerce::narrowDoubleToSingleIf(numkit::coerce::narrowComplex(Sk, mr), wantSingle, mr);
     if (outs.size() >= 3u)
-        outs[2] = numkit::narrowDoubleToSingleIf(numkit::narrowComplexIfReal(Vk, mr), wantSingle, mr);
+        outs[2] = numkit::coerce::narrowDoubleToSingleIf(numkit::coerce::narrowComplex(Vk, mr), wantSingle, mr);
     if (outs.size() >= 4u)
         outs[3] = Value::scalar(0.0, mr);
 }

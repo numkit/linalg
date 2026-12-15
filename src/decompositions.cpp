@@ -22,6 +22,7 @@
 #include <numkit/value/error.hpp>
 #include <numkit/value/value.hpp>
 #include <numkit/value/value_factory.hpp>
+#include <numkit/value/coercions.hpp>
 
 namespace numkit::linalg {
 
@@ -92,8 +93,8 @@ lu_decompose_impl(const Value &A, keel::i32 permMode, keel::Allocator *mr)
                 dstCol[perm[i]] = srcCol[i];
             }
         }
-        return keel::make_tuple(numkit::narrowComplexIfReal(Lout, mr),
-                                numkit::narrowComplexIfReal(Uout, mr),
+        return keel::make_tuple(numkit::coerce::narrowComplex(Lout, mr),
+                                numkit::coerce::narrowComplex(Uout, mr),
                                 Value());
     }
 
@@ -111,8 +112,8 @@ lu_decompose_impl(const Value &A, keel::i32 permMode, keel::Allocator *mr)
         for (keel::usize i = 0u; i < m; ++i) {
             pd[i] = keel::as<keel::f64>(perm[i] + 1u);
         }
-        return keel::make_tuple(numkit::narrowComplexIfReal(Lout, mr),
-                                numkit::narrowComplexIfReal(Uout, mr),
+        return keel::make_tuple(numkit::coerce::narrowComplex(Lout, mr),
+                                numkit::coerce::narrowComplex(Uout, mr),
                                 keel::move(pVec));
     }
 
@@ -122,8 +123,8 @@ lu_decompose_impl(const Value &A, keel::i32 permMode, keel::Allocator *mr)
     for (keel::usize i = 0u; i < m; ++i) {
         Pptr[i + perm[i] * m] = PReal(1);
     }
-    return keel::make_tuple(numkit::narrowComplexIfReal(Lout, mr),
-                            numkit::narrowComplexIfReal(Uout, mr),
+    return keel::make_tuple(numkit::coerce::narrowComplex(Lout, mr),
+                            numkit::coerce::narrowComplex(Uout, mr),
                             keel::move(Pout));
 }
 
@@ -149,7 +150,7 @@ Value lu_combined_impl(const Value &A, keel::Allocator *mr)
     } else {
         keel::discard(keel::linalg::lu_factor_general(luRef, pivRef));
     }
-    return numkit::narrowComplexIfReal(out, mr);
+    return numkit::coerce::narrowComplex(out, mr);
 }
 
 template <typename T>
@@ -163,7 +164,7 @@ keel::Tuple<Value, Value> qr_decompose_typed(const Value &A, keel::usize m, keel
         keel::MutMatRef<T>({Q.dataMut<T>(), m * m}, m, m),
         keel::MutMatRef<T>({R.dataMut<T>(), m * n}, m, n),
         mr));
-    return keel::make_tuple(numkit::narrowComplexIfReal(Q, mr), numkit::narrowComplexIfReal(R, mr));
+    return keel::make_tuple(numkit::coerce::narrowComplex(Q, mr), numkit::coerce::narrowComplex(R, mr));
 }
 
 template <typename T>
@@ -175,7 +176,7 @@ Value qr_R_only_typed(const Value &A, keel::usize m, keel::usize n, keel::Alloca
         keel::MutMatRef<T>{},
         keel::MutMatRef<T>({R.dataMut<T>(), m * n}, m, n),
         mr));
-    return numkit::narrowComplexIfReal(R, mr);
+    return numkit::coerce::narrowComplex(R, mr);
 }
 
 template <typename T>
@@ -190,7 +191,7 @@ keel::Tuple<Value, Value> qr_pivoted_typed(const Value &A, keel::usize m, keel::
         keel::MutMatRef<T>({R.dataMut<T>(), m * n}, m, n),
         keel::MutArrayRef<keel::usize>(perm.data(), n),
         mr));
-    return keel::make_tuple(numkit::narrowComplexIfReal(Q, mr), numkit::narrowComplexIfReal(R, mr));
+    return keel::make_tuple(numkit::coerce::narrowComplex(Q, mr), numkit::coerce::narrowComplex(R, mr));
 }
 
 template <typename T>
@@ -217,9 +218,9 @@ svd_decompose_typed(const Value &A, keel::usize m, keel::usize n, keel::linalg::
     Value Sout = (job == keel::linalg::SvdJob::Thin)
         ? buildDiagRect<T>(sigma.data(), k, k, k, mr)
         : buildDiagRect<T>(sigma.data(), k, m, n, mr);
-    return keel::make_tuple(numkit::narrowComplexIfReal(Uout, mr),
+    return keel::make_tuple(numkit::coerce::narrowComplex(Uout, mr),
                             keel::move(Sout),
-                            numkit::narrowComplexIfReal(Vout, mr));
+                            numkit::coerce::narrowComplex(Vout, mr));
 }
 
 template <typename T>
@@ -263,7 +264,7 @@ void chol_typed(const Value &a, keel::usize n, bool lower, keel::MutArrayRef<Val
                         keel::copy_n(src + c * n, c + 1u, sub.dataMut<T>() + c * k);
                     }
                 }
-                outs[0] = numkit::narrowComplexIfReal(sub, mr);
+                outs[0] = numkit::coerce::narrowComplex(sub, mr);
                 outs[1] = Value::scalar(keel::as<keel::f64>(col + 1u), mr);
                 return;
             }
@@ -302,11 +303,11 @@ void chol_typed(const Value &a, keel::usize n, bool lower, keel::MutArrayRef<Val
                         0, 0, "chol", "", "numkit:chol:notPosDef");
         const keel::usize k = fail - 1u;
         Value sub = (k > 0u) ? sliceBlock(R, k, k, mr) : createMatrixTyped<T>(0u, 0u, mr);
-        outs[0] = numkit::narrowComplexIfReal(sub, mr);
+        outs[0] = numkit::coerce::narrowComplex(sub, mr);
         outs[1] = Value::scalar(keel::as<keel::f64>(fail), mr);
         return;
     }
-    if (!outs.empty()) outs[0] = numkit::narrowComplexIfReal(R, mr);
+    if (!outs.empty()) outs[0] = numkit::coerce::narrowComplex(R, mr);
     if (outs.size() >= 2u) outs[1] = Value::scalar(0.0, mr);
 }
 
@@ -328,7 +329,7 @@ lu_decompose_mode(const Value &A, keel::i32 permMode, keel::Allocator *mr)
     if (t == ValueType::COMPLEX)        return lu_decompose_impl<keel::c64>(A, permMode, mr);
     if (t == ValueType::DOUBLE)         return lu_decompose_impl<keel::f64>(A, permMode, mr);
 
-    const Value Aw = numkit::widenSingleToDouble(A, mr);
+    const Value Aw = numkit::coerce::widenSingleToDouble(A, mr);
     return Aw.isComplex()
         ? lu_decompose_impl<keel::c64>(Aw, permMode, mr)
         : lu_decompose_impl<keel::f64>(Aw, permMode, mr);
@@ -353,7 +354,7 @@ Value lu_combined(const Value &A, keel::Allocator *mr)
     if (t == ValueType::COMPLEX)        return lu_combined_impl<keel::c64>(A, mr);
     if (t == ValueType::DOUBLE)         return lu_combined_impl<keel::f64>(A, mr);
 
-    const Value Aw = numkit::widenSingleToDouble(A, mr);
+    const Value Aw = numkit::coerce::widenSingleToDouble(A, mr);
     return Aw.isComplex() ? lu_combined_impl<keel::c64>(Aw, mr) : lu_combined_impl<keel::f64>(Aw, mr);
 }
 
@@ -377,7 +378,7 @@ qr_decompose(const Value &A, keel::Allocator *mr)
     if (t == ValueType::COMPLEX)        return qr_decompose_typed<keel::c64>(A, m, n, mr);
     if (t == ValueType::DOUBLE)         return qr_decompose_typed<keel::f64>(A, m, n, mr);
 
-    const Value Aw = numkit::widenSingleToDouble(A, mr);
+    const Value Aw = numkit::coerce::widenSingleToDouble(A, mr);
     return Aw.isComplex()
         ? qr_decompose_typed<keel::c64>(Aw, m, n, mr)
         : qr_decompose_typed<keel::f64>(Aw, m, n, mr);
@@ -401,7 +402,7 @@ Value qr_R_only(const Value &A, keel::Allocator *mr)
     if (t == ValueType::COMPLEX)        return qr_R_only_typed<keel::c64>(A, m, n, mr);
     if (t == ValueType::DOUBLE)         return qr_R_only_typed<keel::f64>(A, m, n, mr);
 
-    const Value Aw = numkit::widenSingleToDouble(A, mr);
+    const Value Aw = numkit::coerce::widenSingleToDouble(A, mr);
     return Aw.isComplex()
         ? qr_R_only_typed<keel::c64>(Aw, m, n, mr)
         : qr_R_only_typed<keel::f64>(Aw, m, n, mr);
@@ -429,7 +430,7 @@ qr_pivoted(const Value &A, keel::Array<keel::usize> &perm,
     if (t == ValueType::COMPLEX)        return qr_pivoted_typed<keel::c64>(A, m, n, perm, mr);
     if (t == ValueType::DOUBLE)         return qr_pivoted_typed<keel::f64>(A, m, n, perm, mr);
 
-    const Value Aw = numkit::widenSingleToDouble(A, mr);
+    const Value Aw = numkit::coerce::widenSingleToDouble(A, mr);
     return Aw.isComplex()
         ? qr_pivoted_typed<keel::c64>(Aw, m, n, perm, mr)
         : qr_pivoted_typed<keel::f64>(Aw, m, n, perm, mr);
@@ -463,7 +464,7 @@ svd_decompose_job(const Value &A, keel::linalg::SvdJob job, keel::Allocator *mr)
     if (t == ValueType::COMPLEX)        return svd_decompose_typed<keel::c64>(A, m_in, n_in, job, mr);
     if (t == ValueType::DOUBLE)         return svd_decompose_typed<keel::f64>(A, m_in, n_in, job, mr);
 
-    const Value Aw = numkit::widenSingleToDouble(A, mr);
+    const Value Aw = numkit::coerce::widenSingleToDouble(A, mr);
     return Aw.isComplex()
         ? svd_decompose_typed<keel::c64>(Aw, m_in, n_in, job, mr)
         : svd_decompose_typed<keel::f64>(Aw, m_in, n_in, job, mr);
@@ -493,7 +494,7 @@ Value svd_values(const Value &A, keel::Allocator *mr)
     if (t == ValueType::COMPLEX)        return svd_values_typed<keel::c64>(A, m_in, n_in, mr);
     if (t == ValueType::DOUBLE)         return svd_values_typed<keel::f64>(A, m_in, n_in, mr);
 
-    const Value Aw = numkit::widenSingleToDouble(A, mr);
+    const Value Aw = numkit::coerce::widenSingleToDouble(A, mr);
     return Aw.isComplex()
         ? svd_values_typed<keel::c64>(Aw, m_in, n_in, mr)
         : svd_values_typed<keel::f64>(Aw, m_in, n_in, mr);
@@ -581,7 +582,7 @@ void chol(const Value &a, const Value &opt1, const Value &opt2,
     if (t == ValueType::COMPLEX)        { chol_typed<keel::c64>(a, n, lower, outs, mr); return; }
     if (t == ValueType::DOUBLE)         { chol_typed<keel::f64>(a, n, lower, outs, mr); return; }
 
-    const Value Aw = numkit::widenSingleToDouble(a, mr);
+    const Value Aw = numkit::coerce::widenSingleToDouble(a, mr);
     if (Aw.isComplex()) chol_typed<keel::c64>(Aw, n, lower, outs, mr);
     else                chol_typed<keel::f64>(Aw, n, lower, outs, mr);
 }
