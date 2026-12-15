@@ -279,8 +279,14 @@ void chol_typed(const Value &a, keel::usize n, bool lower, keel::MutArrayRef<Val
         }
     };
     if (n >= 192u) {
-        keel::parallel_for(n, 32u, [&](keel::usize cb, keel::usize ce) {
-            for (keel::usize col = cb; col < ce; ++col) fillCol(col);
+        keel::Atomic<keel::usize> nextCol{0u};
+        keel::parallel_team(0u, [&](keel::u32, keel::u32, keel::TeamBarrier &) noexcept {
+            for (;;) {
+                const keel::usize cb = nextCol.fetch_add(16u, keel::MemoryOrder::Relaxed);
+                if (cb >= n) break;
+                const keel::usize ce = keel::min(cb + 16u, n);
+                for (keel::usize col = cb; col < ce; ++col) fillCol(col);
+            }
         });
     } else {
         for (keel::usize col = 0u; col < n; ++col) fillCol(col);
