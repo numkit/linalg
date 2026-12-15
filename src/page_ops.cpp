@@ -46,14 +46,14 @@ inline Value pageTransposeAny(const Value &x, bool conjugate, keel::Allocator *m
         auto out = Value::forDimsUninit(outDims, ValueType::COMPLEX, mr);
         if (m > 0u && n > 0u && p > 0u)
             keel::linalg::blas::transpose_pages_complex_3d<keel::c64>(
-                x.complexData(), out.complexDataMut(), m, n, p, conjugate);
+                x.data<keel::c64>(), out.dataMut<keel::c64>(), m, n, p, conjugate);
         return out;
     }
     if (t == ValueType::COMPLEX_SINGLE) {
         auto out = Value::forDimsUninit(outDims, ValueType::COMPLEX_SINGLE, mr);
         if (m > 0u && n > 0u && p > 0u)
             keel::linalg::blas::transpose_pages_complex_3d<keel::c32>(
-                x.complexSingleData(), out.complexSingleDataMut(), m, n, p, conjugate);
+                x.data<keel::c32>(), out.dataMut<keel::c32>(), m, n, p, conjugate);
         return out;
     }
 
@@ -166,10 +166,10 @@ Value pagemtimesImpl(const Value &x, TranspOp tx, const Value &y, TranspOp ty, k
 
     keel::ArenaTemp viewScratch = keel::get_scratch(mr);
     auto getTypedPtr = [&](const Value &v) -> const T * {
-        if constexpr (keel::IsSame<T, keel::c64>) return v.viewComplex(viewScratch).data();
-        else if constexpr (keel::IsSame<T, keel::c32>) return v.viewComplexSingle(viewScratch).data();
-        else if constexpr (keel::IsSame<T, keel::f32>) return v.viewSingle(viewScratch).data();
-        else return v.viewDouble(viewScratch).data();
+        if constexpr (keel::IsSame<T, keel::c64>) return coerce::viewComplex(v, viewScratch).data();
+        else if constexpr (keel::IsSame<T, keel::c32>) return coerce::viewComplexSingle(v, viewScratch).data();
+        else if constexpr (keel::IsSame<T, keel::f32>) return coerce::viewSingle(v, viewScratch).data();
+        else return coerce::viewDouble(v, viewScratch).data();
     };
     const T *xp = getTypedPtr(x);
     const T *yp = getTypedPtr(y);
@@ -253,9 +253,9 @@ Value pageinv(const Value &a, keel::Allocator *mr)
         keel::iota(jIdx, keel::usize{0});
         keel::for_each(jIdx, [&](keel::usize j) { bId[j * n + j] = keel::c64(1.0, 0.0); });
         const keel::Error err = keel::linalg::batch_mldivide(
-            a.viewComplex(scratch), n, n, pages,
+            coerce::viewComplex(a, scratch), n, n, pages,
             keel::ArrayRef<keel::c64>(bId.data(), bId.size()), n, 1u,
-            keel::MutArrayRef<keel::c64>(out.complexDataMut(), out.numel()),
+            keel::MutArrayRef<keel::c64>(out.dataMut<keel::c64>(), out.numel()),
             scratch.allocator());
         if (!err.is_ok())
             throw Error("pageinv: page is singular",
@@ -263,8 +263,8 @@ Value pageinv(const Value &a, keel::Allocator *mr)
         return numkit::narrowDoubleToSingleIf(out, wantSingle, mr);
     }
 
-    const keel::ArrayRef<keel::f64> aRef = a.viewDouble(scratch);
-    const keel::MutArrayRef<keel::f64> outRef(out.doubleDataMut(), out.numel());
+    const keel::ArrayRef<keel::f64> aRef = coerce::viewDouble(a, scratch);
+    const keel::MutArrayRef<keel::f64> outRef(out.dataMut<keel::f64>(), out.numel());
 
 #if defined(NUMKIT_WITH_THREADS)
     if (pages >= 2u && pages * m * n * n >= 8192u) {
@@ -309,8 +309,8 @@ void pageeig(const Value &a, keel::MutArrayRef<Value> outs, keel::Allocator *mr)
         auto out = Value::matrix3d(n, 1, pages, ValueType::DOUBLE, mr);
         keel::ArenaTemp scratch = keel::get_scratch(mr);
         const keel::Error err = keel::linalg::batch_eig_values(
-            a.viewDouble(scratch), n, pages,
-            keel::MutArrayRef<keel::f64>(out.doubleDataMut(), out.numel()),
+            coerce::viewDouble(a, scratch), n, pages,
+            keel::MutArrayRef<keel::f64>(out.dataMut<keel::f64>(), out.numel()),
             scratch.allocator());
         if (!err.is_ok()) {
             if (err.code == keel::ErrorCode::NotSupported)
@@ -336,9 +336,9 @@ void pageeig(const Value &a, keel::MutArrayRef<Value> outs, keel::Allocator *mr)
     auto D = Value::matrix3d(n, n, pages, ValueType::DOUBLE, mr);
     keel::ArenaTemp scratch = keel::get_scratch(mr);
     const keel::Error err = keel::linalg::batch_eig_vd(
-        a.viewDouble(scratch), n, pages,
-        keel::MutArrayRef<keel::f64>(V.doubleDataMut(), V.numel()),
-        keel::MutArrayRef<keel::f64>(D.doubleDataMut(), D.numel()),
+        coerce::viewDouble(a, scratch), n, pages,
+        keel::MutArrayRef<keel::f64>(V.dataMut<keel::f64>(), V.numel()),
+        keel::MutArrayRef<keel::f64>(D.dataMut<keel::f64>(), D.numel()),
         scratch.allocator());
     if (!err.is_ok()) {
         if (err.code == keel::ErrorCode::NotSupported)
@@ -366,8 +366,8 @@ void pagesvd(const Value &a, keel::MutArrayRef<Value> outs, keel::Allocator *mr)
         auto out = Value::matrix3d(k, 1, pages, ValueType::DOUBLE, mr);
         keel::ArenaTemp scratch = keel::get_scratch(mr);
         keel::discard(keel::linalg::batch_svd_values(
-            a.viewDouble(scratch), m, n, pages,
-            keel::MutArrayRef<keel::f64>(out.doubleDataMut(), out.numel()),
+            coerce::viewDouble(a, scratch), m, n, pages,
+            keel::MutArrayRef<keel::f64>(out.dataMut<keel::f64>(), out.numel()),
             scratch.allocator()));
         if (!outs.empty()) outs[0] = numkit::narrowDoubleToSingleIf(out, wantSingle, mr);
         return;
@@ -386,10 +386,10 @@ void pagesvd(const Value &a, keel::MutArrayRef<Value> outs, keel::Allocator *mr)
     auto V = Value::matrix3d(n, n, pages, ValueType::DOUBLE, mr);
     keel::ArenaTemp scratch = keel::get_scratch(mr);
     keel::discard(keel::linalg::batch_svd_full(
-        a.viewDouble(scratch), m, n, pages,
-        keel::MutArrayRef<keel::f64>(U.doubleDataMut(), U.numel()),
-        keel::MutArrayRef<keel::f64>(S.doubleDataMut(), S.numel()),
-        keel::MutArrayRef<keel::f64>(V.doubleDataMut(), V.numel()),
+        coerce::viewDouble(a, scratch), m, n, pages,
+        keel::MutArrayRef<keel::f64>(U.dataMut<keel::f64>(), U.numel()),
+        keel::MutArrayRef<keel::f64>(S.dataMut<keel::f64>(), S.numel()),
+        keel::MutArrayRef<keel::f64>(V.dataMut<keel::f64>(), V.numel()),
         scratch.allocator()));
     outs[0] = numkit::narrowDoubleToSingleIf(U, wantSingle, mr);
     outs[1] = numkit::narrowDoubleToSingleIf(S, wantSingle, mr);
@@ -409,8 +409,8 @@ Value pagepinv(const Value &a, const Value &tol, keel::Allocator *mr)
     auto out = Value::matrix3d(n, m, pages, ValueType::DOUBLE, mr);
     keel::ArenaTemp scratch = keel::get_scratch(mr);
     keel::discard(keel::linalg::batch_pinv(
-        a.viewDouble(scratch), m, n, pages, tolVal, wantSingle,
-        keel::MutArrayRef<keel::f64>(out.doubleDataMut(), out.numel()),
+        coerce::viewDouble(a, scratch), m, n, pages, tolVal, wantSingle,
+        keel::MutArrayRef<keel::f64>(out.dataMut<keel::f64>(), out.numel()),
         scratch.allocator()));
     return numkit::narrowDoubleToSingleIf(out, wantSingle, mr);
 }
@@ -445,12 +445,12 @@ Value pagenorm(const Value &a, const Value &p_val, keel::Allocator *mr)
     keel::ArenaTemp scratch = keel::get_scratch(mr);
     const keel::Error err = a.isComplex()
         ? keel::linalg::batch_pagenorm(
-            a.viewComplex(scratch), m, n, pages, p, isFro,
-            keel::MutArrayRef<keel::f64>(out.doubleDataMut(), out.numel()),
+            coerce::viewComplex(a, scratch), m, n, pages, p, isFro,
+            keel::MutArrayRef<keel::f64>(out.dataMut<keel::f64>(), out.numel()),
             scratch.allocator())
         : keel::linalg::batch_pagenorm(
-            a.viewDouble(scratch), m, n, pages, p, isFro,
-            keel::MutArrayRef<keel::f64>(out.doubleDataMut(), out.numel()),
+            coerce::viewDouble(a, scratch), m, n, pages, p, isFro,
+            keel::MutArrayRef<keel::f64>(out.dataMut<keel::f64>(), out.numel()),
             scratch.allocator());
     if (!err.is_ok()) {
         throw Error("norm: matrix p-norms only support 1, 2, inf, 'fro'",
@@ -525,8 +525,8 @@ Value pagemldivide(const Value &a, const Value &b, keel::Allocator *mr)
         });
     };
 
-    if (anyCx) solveTyped(a.viewComplex(scratch), b.viewComplex(scratch), out.complexDataMut());
-    else       solveTyped(a.viewDouble(scratch),  b.viewDouble(scratch),  out.doubleDataMut());
+    if (anyCx) solveTyped(coerce::viewComplex(a, scratch), coerce::viewComplex(b, scratch), out.dataMut<keel::c64>());
+    else       solveTyped(coerce::viewDouble(a, scratch),  coerce::viewDouble(b, scratch),  out.dataMut<keel::f64>());
     return numkit::narrowDoubleToSingleIf(out, wantSingle, mr);
 }
 
@@ -567,14 +567,14 @@ Value pagemrdivide(const Value &a, const Value &b, keel::Allocator *mr)
     keel::ArenaTemp scratch = keel::get_scratch(mr);
     const keel::Error err = anyCx
         ? keel::linalg::batch_mrdivide(
-            a.viewComplex(scratch), mA, nA, pa,
-            b.viewComplex(scratch), mB, pb,
-            keel::MutArrayRef<keel::c64>(out.complexDataMut(), out.numel()),
+            coerce::viewComplex(a, scratch), mA, nA, pa,
+            coerce::viewComplex(b, scratch), mB, pb,
+            keel::MutArrayRef<keel::c64>(out.dataMut<keel::c64>(), out.numel()),
             scratch.allocator())
         : keel::linalg::batch_mrdivide(
-            a.viewDouble(scratch), mA, nA, pa,
-            b.viewDouble(scratch), mB, pb,
-            keel::MutArrayRef<keel::f64>(out.doubleDataMut(), out.numel()),
+            coerce::viewDouble(a, scratch), mA, nA, pa,
+            coerce::viewDouble(b, scratch), mB, pb,
+            keel::MutArrayRef<keel::f64>(out.dataMut<keel::f64>(), out.numel()),
             scratch.allocator());
     if (!err.is_ok()) {
         throw Error("pagemrdivide: B is singular or rank-deficient",
@@ -608,10 +608,10 @@ Value pagelsqminnorm(const Value &a, const Value &b, const Value &tol, keel::All
 
     keel::ArenaTemp scratch = keel::get_scratch(mr);
     keel::discard(keel::linalg::batch_lsqminnorm(
-        a.viewDouble(scratch), mA, nA, pa,
-        b.viewDouble(scratch), nB, pb,
+        coerce::viewDouble(a, scratch), mA, nA, pa,
+        coerce::viewDouble(b, scratch), nB, pb,
         have_tol, tol_user, wantSingle,
-        keel::MutArrayRef<keel::f64>(out.doubleDataMut(), out.numel()),
+        keel::MutArrayRef<keel::f64>(out.dataMut<keel::f64>(), out.numel()),
         scratch.allocator()));
     return numkit::narrowDoubleToSingleIf(out, wantSingle, mr);
 }

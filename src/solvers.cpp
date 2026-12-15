@@ -18,6 +18,7 @@
 #include <numkit/value/value.hpp>
 #include <numkit/value/value_factory.hpp>
 #include <numkit/value/struct_ops.hpp>
+#include <numkit/value/coercions.hpp>
 
 namespace numkit::linalg {
 
@@ -44,8 +45,8 @@ Value lsqminnorm_impl(const Value &A, const Value &B, bool have_tol, keel::f64 t
     const keel::usize nrhs = Bw.dims().cols();
     if (Ap.isComplex() || Bw.isComplex()) {
         keel::ArenaTemp scratch = keel::get_scratch(mr);
-        const auto apc = Ap.viewComplex(scratch);
-        const auto bwc = Bw.viewComplex(scratch);
+        const auto apc = coerce::viewComplex(Ap, scratch);
+        const auto bwc = coerce::viewComplex(Bw, scratch);
         Value out = createComplexMatrix(N, nrhs, mr);
         if (N > 0 && M > 0 && nrhs > 0) {
             keel::linalg::blas::gemm(
@@ -53,7 +54,7 @@ Value lsqminnorm_impl(const Value &A, const Value &B, bool have_tol, keel::f64 t
                 keel::linalg::MatrixTranspose::NoTrans,
                 N, nrhs, M, keel::c64(1.0, 0.0),
                 apc.data(), N, bwc.data(), M,
-                keel::c64(0.0, 0.0), out.complexDataMut(), N);
+                keel::c64(0.0, 0.0), out.dataMut<keel::c64>(), N);
         }
         return numkit::narrowDoubleToSingleIf(numkit::narrowComplexIfReal(out, mr), wantSingle, mr);
     }
@@ -63,8 +64,8 @@ Value lsqminnorm_impl(const Value &A, const Value &B, bool have_tol, keel::f64 t
             keel::linalg::MatrixTranspose::NoTrans,
             keel::linalg::MatrixTranspose::NoTrans,
             N, nrhs, M, 1.0,
-            Ap.doubleData(), N, Bw.doubleData(), M,
-            0.0, out.doubleDataMut(), N);
+            Ap.data<keel::f64>(), N, Bw.data<keel::f64>(), M,
+            0.0, out.dataMut<keel::f64>(), N);
     }
     return numkit::narrowDoubleToSingleIf(out, wantSingle, mr);
 }
@@ -148,21 +149,21 @@ void linsolve(const Value &a, const Value &b, const Value &opts,
         }
         keel::ArenaTemp scratch = keel::get_scratch(mr);
         if (wantSingle) {
-            auto av = Aw.viewComplexSingle(scratch);
-            auto bv = b.viewComplexSingle(scratch);
+            auto av = coerce::viewComplexSingle(Aw, scratch);
+            auto bv = coerce::viewComplexSingle(b, scratch);
             Value out = createComplexSingleMatrixUninit(n, nrhs, mr);
             if (!keel::linalg::lapack::la_solve(m, n, nrhs, av.data(), m, bv.data(), m,
-                                                out.complexSingleDataMut(), n, scratch.allocator())) {
+                                                out.dataMut<keel::c32>(), n, scratch.allocator())) {
                 throw Error("linsolve: A is singular or rank-deficient",
                             0, 0, "linsolve", "", "numkit:linsolve:singular");
             }
             X = numkit::narrowComplexIfReal(out, mr);
         } else {
-            keel::Array<keel::c64> A_buf = Aw.toComplexArray(scratch.allocator());
-            keel::Array<keel::c64> B_buf = b.toComplexArray(scratch.allocator());
+            keel::Array<keel::c64> A_buf = coerce::toComplexArray(Aw, scratch.allocator());
+            keel::Array<keel::c64> B_buf = coerce::toComplexArray(b, scratch.allocator());
             Value out = createComplexMatrixUninit(n, nrhs, mr);
             if (!keel::linalg::lapack::la_solve(m, n, nrhs, A_buf.data(), m, B_buf.data(), m,
-                                                out.complexDataMut(), n, scratch.allocator())) {
+                                                out.dataMut<keel::c64>(), n, scratch.allocator())) {
                 throw Error("linsolve: A is singular or rank-deficient",
                             0, 0, "linsolve", "", "numkit:linsolve:singular");
             }
@@ -170,21 +171,21 @@ void linsolve(const Value &a, const Value &b, const Value &opts,
         }
     } else if (wantSingle) {
         keel::ArenaTemp scratch = keel::get_scratch(mr);
-        auto av = Aw.viewSingle(scratch);
-        auto bv = b.viewSingle(scratch);
+        auto av = coerce::viewSingle(Aw, scratch);
+        auto bv = coerce::viewSingle(b, scratch);
         auto out = Value::matrixUninit(n, nrhs, ValueType::SINGLE, mr);
         if (!keel::linalg::lapack::la_solve(m, n, nrhs, av.data(), m, bv.data(), m,
-                                            out.singleDataMut(), n, scratch.allocator()))
+                                            out.dataMut<keel::f32>(), n, scratch.allocator()))
             throw Error("linsolve: A is singular or rank-deficient",
                         0, 0, "linsolve", "", "numkit:linsolve:singular");
         X = keel::move(out);
     } else {
         keel::ArenaTemp scratch = keel::get_scratch(mr);
-        auto av = Aw.viewDouble(scratch);
-        auto bv = b.viewDouble(scratch);
+        auto av = coerce::viewDouble(Aw, scratch);
+        auto bv = coerce::viewDouble(b, scratch);
         auto out = Value::matrixUninit(n, nrhs, ValueType::DOUBLE, mr);
         if (!keel::linalg::lapack::la_solve(m, n, nrhs, av.data(), m, bv.data(), m,
-                                            out.doubleDataMut(), n, scratch.allocator()))
+                                            out.dataMut<keel::f64>(), n, scratch.allocator()))
             throw Error("linsolve: A is singular or rank-deficient",
                         0, 0, "linsolve", "", "numkit:linsolve:singular");
         X = keel::move(out);
@@ -224,7 +225,7 @@ void lsqnonneg(const Value &c, const Value &d, const Value &opts,
     Value Cw = numkit::widenSingleToDouble(c, mr);
 
     keel::ArenaTemp scratch = keel::get_scratch(mr);
-    const auto db = d.viewDouble(scratch);
+    const auto db = coerce::viewDouble(d, scratch);
 
     Value x = Value::matrix(N, 1, ValueType::DOUBLE, mr);
     Value residual = Value::matrix(M, 1, ValueType::DOUBLE, mr);
@@ -232,16 +233,16 @@ void lsqnonneg(const Value &c, const Value &d, const Value &opts,
     keel::linalg::NnlsStats st{};
     if (M == 0 || N == 0) {
         if (M > 0) {
-            keel::copy_n(db.data(), M, residual.doubleDataMut());
+            keel::copy_n(db.data(), M, residual.dataMut<keel::f64>());
             st.resnorm = keel::linalg::blas::dot(M, db.data(), db.data());
         }
         st.converged = true;
     } else {
         st = keel::linalg::lsqnonneg(
-                 keel::MatRef<keel::f64>({Cw.doubleData(), M * N}, M, N),
+                 keel::MatRef<keel::f64>({Cw.data<keel::f64>(), M * N}, M, N),
                  db,
-                 keel::MutArrayRef<keel::f64>(x.doubleDataMut(), N),
-                 keel::MutArrayRef<keel::f64>(residual.doubleDataMut(), M),
+                 keel::MutArrayRef<keel::f64>(x.dataMut<keel::f64>(), N),
+                 keel::MutArrayRef<keel::f64>(residual.dataMut<keel::f64>(), M),
                  mr).value_or(keel::linalg::NnlsStats{});
     }
 

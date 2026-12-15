@@ -20,6 +20,7 @@
 #include <numkit/value/value.hpp>
 #include <numkit/value/value_factory.hpp>
 #include <numkit/value/fn_handle.hpp>
+#include <numkit/value/coercions.hpp>
 
 namespace numkit::linalg {
 
@@ -41,9 +42,9 @@ Value funm_eval(const Value &A, keel::FunctionRef<keel::c64(keel::c64)> f, keel:
 
     auto out = createComplexMatrix(n, n, mr);
     if (!keel::linalg::funm(
-            Aw.viewMatComplex(scratch),
+            coerce::viewMatComplex(Aw, scratch),
             f,
-            keel::MutMatRef<keel::c64>({out.complexDataMut(), n * n}, n, n),
+            keel::MutMatRef<keel::c64>({out.dataMut<keel::c64>(), n * n}, n, n),
             mr).is_ok())
         throw Error("funm: Schur iteration failed to converge", 0, 0, "funm", "", "numkit:funm:noConverge");
 
@@ -84,8 +85,8 @@ Value expm(const Value &a, keel::Allocator *mr)
     if (Aw.isComplex()) {
         auto out = createComplexMatrix(n, n, mr);
         if (!keel::linalg::expm(
-                keel::MatRef<keel::c64>({Aw.complexData(), n * n}, n, n),
-                keel::MutMatRef<keel::c64>({out.complexDataMut(), n * n}, n, n),
+                keel::MatRef<keel::c64>({Aw.data<keel::c64>(), n * n}, n, n),
+                keel::MutMatRef<keel::c64>({out.dataMut<keel::c64>(), n * n}, n, n),
                 mr).is_ok())
             throw Error("expm: Pade denominator is singular",
                         0, 0, "expm", "", "numkit:expm:singular");
@@ -94,8 +95,8 @@ Value expm(const Value &a, keel::Allocator *mr)
 
     auto out = Value::matrix(n, n, ValueType::DOUBLE, mr);
     if (!keel::linalg::expm(
-            keel::MatRef<keel::f64>({Aw.doubleData(), n * n}, n, n),
-            keel::MutMatRef<keel::f64>({out.doubleDataMut(), n * n}, n, n),
+            keel::MatRef<keel::f64>({Aw.data<keel::f64>(), n * n}, n, n),
+            keel::MutMatRef<keel::f64>({out.dataMut<keel::f64>(), n * n}, n, n),
             mr).is_ok())
         throw Error("expm: Pade denominator is singular",
                     0, 0, "expm", "", "numkit:expm:singular");
@@ -126,8 +127,8 @@ Value sqrtmSingleOut(const Value &a, keel::Allocator *mr)
             keel::ArenaTemp fastScratch = keel::get_scratch(mr);
             Value out = Value::matrix(2, 2, ValueType::DOUBLE, mr);
             if (keel::linalg::try_sqrtm_2x2_real(
-                    a.viewMatDouble(fastScratch),
-                    keel::MutMatRef<keel::f64>({out.doubleDataMut(), 4u}, 2u, 2u))) {
+                    coerce::viewMatDouble(a, fastScratch),
+                    keel::MutMatRef<keel::f64>({out.dataMut<keel::f64>(), 4u}, 2u, 2u))) {
                 return numkit::narrowDoubleToSingleIf(out, wantSingle, mr);
             }
         }
@@ -138,8 +139,8 @@ Value sqrtmSingleOut(const Value &a, keel::Allocator *mr)
 
     auto out = createComplexMatrix(n, n, mr);
     if (!keel::linalg::sqrtm(
-            Aw.viewMatComplex(scratch),
-            keel::MutMatRef<keel::c64>({out.complexDataMut(), n * n}, n, n),
+            coerce::viewMatComplex(Aw, scratch),
+            keel::MutMatRef<keel::c64>({out.dataMut<keel::c64>(), n * n}, n, n),
             mr).is_ok())
         throw Error("sqrtm: Schur iteration failed to converge", 0, 0, "sqrtm", "", "numkit:sqrtm:noConverge");
 
@@ -153,9 +154,9 @@ keel::f64 sqrtmRelResidual1(const Value &a, const Value &x, keel::Allocator *mr)
     const bool anyCplx = a.isComplex() || x.isComplex();
     const keel::Result<keel::f64> res = anyCplx
         ? keel::linalg::sqrtm_rel_residual_1(
-              a.viewMatComplex(scratch), x.viewMatComplex(scratch), scratch.allocator())
+              coerce::viewMatComplex(a, scratch), coerce::viewMatComplex(x, scratch), scratch.allocator())
         : keel::linalg::sqrtm_rel_residual_1(
-              a.viewMatDouble(scratch), x.viewMatDouble(scratch), scratch.allocator());
+              coerce::viewMatDouble(a, scratch), coerce::viewMatDouble(x, scratch), scratch.allocator());
     return res.value_or(0.0);
 }
 
@@ -175,8 +176,8 @@ Value logmSingleOut(const Value &a, keel::Allocator *mr)
 
     auto out = createComplexMatrix(n, n, mr);
     if (!keel::linalg::logm(
-            Aw.viewMatComplex(scratch),
-            keel::MutMatRef<keel::c64>({out.complexDataMut(), n * n}, n, n),
+            coerce::viewMatComplex(Aw, scratch),
+            keel::MutMatRef<keel::c64>({out.dataMut<keel::c64>(), n * n}, n, n),
             mr).is_ok())
         throw Error("logm: Schur iteration failed to converge", 0, 0, "logm", "", "numkit:logm:noConverge");
 
@@ -208,8 +209,8 @@ Value sylvester(const Value &a, const Value &b, const Value &c, keel::Allocator 
                                      mtypeName(vt)),
                         0, 0, "sylvester", "", "numkit:sylvester:inputType");
         const bool finite = v.isComplex()
-            ? keel::linalg::is_all_finite(v.viewComplex(scratch))
-            : keel::linalg::is_all_finite(v.viewDouble(scratch));
+            ? keel::linalg::is_all_finite(coerce::viewComplex(v, scratch))
+            : keel::linalg::is_all_finite(coerce::viewDouble(v, scratch));
         if (!finite)
             throw Error("sylvester: inputs must be finite (NaN or Inf found).",
                         0, 0, "sylvester", "", "numkit:sylvester:inputWithNaNInf");
@@ -244,25 +245,25 @@ Value sylvester(const Value &a, const Value &b, const Value &c, keel::Allocator 
 
     auto out = createComplexMatrix(m, n, mr);
     if (!keel::linalg::sylvester(
-            Aw.viewMatComplex(scratch),
-            Bw.viewMatComplex(scratch),
-            Cw.viewMatComplex(scratch),
-            keel::MutMatRef<keel::c64>({out.complexDataMut(), m * n}, m, n),
+            coerce::viewMatComplex(Aw, scratch),
+            coerce::viewMatComplex(Bw, scratch),
+            coerce::viewMatComplex(Cw, scratch),
+            keel::MutMatRef<keel::c64>({out.dataMut<keel::c64>(), m * n}, m, n),
             mr).is_ok()) {
         const keel::f64 qnan = keel::Limits<keel::f64>::quiet_nan();
         if (!a.isComplex() && !b.isComplex() && !c.isComplex()) {
             Value r = Value::matrixUninit(m, n, ValueType::DOUBLE, mr);
-            keel::fill_n(r.doubleDataMut(), m * n, qnan);
+            keel::fill_n(r.dataMut<keel::f64>(), m * n, qnan);
             return wantSingle ? numkit::narrowDoubleToSingle(r, mr) : r;
         }
-        keel::fill_n(out.complexDataMut(), m * n, keel::c64(qnan, qnan));
+        keel::fill_n(out.dataMut<keel::c64>(), m * n, keel::c64(qnan, qnan));
         return numkit::narrowDoubleToSingleIf(out, wantSingle, mr);
     }
 
     Value res = numkit::narrowComplexIfReal(keel::move(out), mr);
     if (!a.isComplex() && !b.isComplex() && !c.isComplex() && res.isComplex()) {
         Value r = Value::matrixUninit(m, n, ValueType::DOUBLE, mr);
-        keel::vmath::real(res.complexData(), r.doubleDataMut(), m * n);
+        keel::vmath::real(res.data<keel::c64>(), r.dataMut<keel::f64>(), m * n);
         res = keel::move(r);
     }
     return numkit::narrowDoubleToSingleIf(res, wantSingle, mr);
@@ -309,10 +310,10 @@ Value expmv(const Value &t, const Value &a, const Value &v, keel::Allocator *mr)
 
     auto out = Value::matrix(n, 1, ValueType::DOUBLE, mr);
     if (!keel::linalg::expmv(
-            keel::MatRef<keel::f64>({Aw.doubleData(), n * n}, n, n),
-            v.viewDouble(scratch),
+            keel::MatRef<keel::f64>({Aw.data<keel::f64>(), n * n}, n, n),
+            coerce::viewDouble(v, scratch),
             tv,
-            keel::MutArrayRef<keel::f64>(out.doubleDataMut(), n),
+            keel::MutArrayRef<keel::f64>(out.dataMut<keel::f64>(), n),
             mr).is_ok())
         throw Error("expmv: Pade denominator is singular", 0, 0, "expmv", "", "numkit:expmv:singular");
 
@@ -348,7 +349,7 @@ Value funm(const Value &a, const Value &fn, PluginContext *ctx, keel::Allocator 
         Value x = (z.imag() == 0.0) ? Value::scalar(z.real(), mr)
                                     : Value::complexScalar(z.real(), z.imag(), mr);
         Value y = ctx->callFunctionHandle(handle, keel::ArrayRef<Value>(&x, 1));
-        if (y.isComplex()) return y.toComplex();
+        if (y.isComplex()) return coerce::toComplex(y);
         return keel::c64(y.toScalar(), 0.0);
     };
     return funm_eval(a, evalScalarFn, mr);

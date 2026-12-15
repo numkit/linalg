@@ -27,7 +27,7 @@ Value makeMatColMajor(keel::Allocator *mr, keel::usize r, keel::usize c,
                       std::initializer_list<double> vals)
 {
     Value v = Value::matrix(r, c, ValueType::DOUBLE, mr);
-    double *dst = v.doubleDataMut();
+    double *dst = v.dataMut<keel::f64>();
     keel::usize i = 0u;
     for (double x : vals) dst[i++] = x;
     return v;
@@ -39,7 +39,7 @@ Value makeDiagMat(keel::Allocator *mr, std::initializer_list<double> dvals)
     Value v = Value::matrix(n, n, ValueType::DOUBLE, mr);
     keel::usize i = 0u;
     for (double d : dvals) {
-        v.doubleDataMut()[i + i * n] = d;
+        v.dataMut<keel::f64>()[i + i * n] = d;
         ++i;
     }
     return v;
@@ -175,8 +175,8 @@ TEST(LinalgCppApiTest, MatrixFunctionsPageOpsAndCallbacks)
     EXPECT_NEAR(numkit::doubleElem(F, 1u, 1u), 3.0, 1e-12);
 
     Value P = Value::matrix3d(2u, 2u, 2u, ValueType::DOUBLE, mr);
-    P.doubleDataMut()[0] = 2.0; P.doubleDataMut()[3] = 4.0;
-    P.doubleDataMut()[4] = 1.0; P.doubleDataMut()[7] = 5.0;
+    P.dataMut<keel::f64>()[0] = 2.0; P.dataMut<keel::f64>()[3] = 4.0;
+    P.dataMut<keel::f64>()[4] = 1.0; P.dataMut<keel::f64>()[7] = 5.0;
     auto [Vp, Dp] = la::pageeig<2>(P, mr);
     EXPECT_EQ(Vp.dims().pages(), 2u);
     EXPECT_EQ(Dp.dims().pages(), 2u);
@@ -187,7 +187,7 @@ TEST(LinalgCppApiTest, MatrixFunctionsPageOpsAndCallbacks)
     EXPECT_EQ(Vps.dims().pages(), 2u);
 
     Value Pinv = la::pageinv(P, mr);
-    EXPECT_NEAR(Pinv.doubleData()[0], 0.5, 1e-12);
+    EXPECT_NEAR(Pinv.data<keel::f64>()[0], 0.5, 1e-12);
 }
 
 TEST(LinalgCppApiTest, ArgcheckRejectionsAndPluginContext)
@@ -299,7 +299,7 @@ TEST(LinalgCppApiTest, StructuredPageAndGalleryMatrices)
     EXPECT_NEAR(numkit::doubleElem(BD, 2u, 2u), 4.0, 1e-12);
 
     Value P = Value::matrix3d(2u, 3u, 2u, ValueType::DOUBLE, mr);
-    P.doubleDataMut()[2] = 7.0;
+    P.dataMut<keel::f64>()[2] = 7.0;
     Value Pt = la::pagetranspose(P, mr);
     EXPECT_EQ(Pt.dims().rows(), 3u);
     EXPECT_EQ(Pt.dims().cols(), 2u);

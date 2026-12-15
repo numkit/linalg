@@ -22,6 +22,7 @@
 #include <numkit/value/error.hpp>
 #include <numkit/value/object.hpp>
 #include <numkit/value/value.hpp>
+#include <numkit/value/coercions.hpp>
 
 namespace numkit::linalg::detail {
 
@@ -144,7 +145,7 @@ bool extractLogicalScalar(const Value &v, const char *optName, const char *calle
         throw Error(msg.c_str(), 0, 0, caller, "", "numkit:decomposition:InvalidOption");
     }
     if (v.isLogical())
-        return v.logicalData()[0] != 0u;
+        return v.logicalSpan().data()[0] != 0u;
     if (v.isNumeric() && !v.isComplex()) {
         const keel::f64 x = v.toScalar();
         if (keel::is_nan(x)) {
@@ -281,7 +282,7 @@ Value constructDecomposition(keel::ArrayRef<Value> args, CallContext &ctx)
 
     keel::ArenaTemp scratch = keel::get_scratch(mr);
     if (isComplex) {
-        const auto av = a.viewComplex(scratch);
+        const auto av = numkit::coerce::viewComplex(a, scratch);
         const keel::c64 *data = av.data();
         if (isAuto) {
             if (m != n) kind = DecompKind::QR;
@@ -297,7 +298,7 @@ Value constructDecomposition(keel::ArrayRef<Value> args, CallContext &ctx)
         return makeDecompValue(keel::move(p), mr);
     }
 
-    const auto av = a.viewDouble(scratch);
+    const auto av = numkit::coerce::viewDouble(a, scratch);
     const keel::f64 *realPtr = av.data();
     if (isAuto) {
         if (m != n) kind = DecompKind::QR;
@@ -320,7 +321,7 @@ Value makeScaleFactorValue(const DecompositionPayload &p, keel::Allocator *mr)
         return Value::complexScalar(p.scaleFactor, mr);
     if (p.factors->is_single) {
         Value out = Value::matrix(1u, 1u, ValueType::SINGLE, mr);
-        out.singleDataMut()[0] = keel::as<keel::f32>(p.scaleFactor.real());
+        out.dataMut<keel::f32>()[0] = keel::as<keel::f32>(p.scaleFactor.real());
         return out;
     }
     return Value::scalar(p.scaleFactor.real(), mr);
@@ -341,8 +342,8 @@ bool propGetDecomp(const Value &self, keel::StringRef name, Value &out, CallCont
     if (name == "CheckCondition")        { out = Value::logicalScalar(p.checkCondition, mr); return true; }
     if (name == "MatrixSize") {
         Value sz = Value::matrix(1u, 2u, ValueType::DOUBLE, mr);
-        sz.doubleDataMut()[0] = keel::as<keel::f64>(f.rows);
-        sz.doubleDataMut()[1] = keel::as<keel::f64>(f.cols);
+        sz.dataMut<keel::f64>()[0] = keel::as<keel::f64>(f.rows);
+        sz.dataMut<keel::f64>()[1] = keel::as<keel::f64>(f.cols);
         out = keel::move(sz);
         return true;
     }
@@ -404,7 +405,7 @@ void methodRcond(Value &self, keel::ArrayRef<Value> args, keel::usize nargout,
     keel::Allocator *mr = decompCtxAllocator(ctx);
     if (f.is_single) {
         Value out = Value::matrix(1u, 1u, ValueType::SINGLE, mr);
-        out.singleDataMut()[0] = keel::as<keel::f32>(rc.value());
+        out.dataMut<keel::f32>()[0] = keel::as<keel::f32>(rc.value());
         outs[0] = keel::move(out);
     } else {
         outs[0] = Value::scalar(rc.value(), mr);

@@ -14,6 +14,7 @@
 #include "linalg_internal.hpp"
 #include <numkit/value/value.hpp>
 #include <numkit/value/error.hpp>
+#include <numkit/value/coercions.hpp>
 
 
 namespace numkit::linalg {
@@ -42,16 +43,16 @@ void cdf2rdf(const Value &v, const Value &d, keel::MutArrayRef<Value> outs, keel
     const Value vw = numkit::widenSingleToDouble(v, mr);
     const Value dw = numkit::widenSingleToDouble(d, mr);
     keel::ArenaTemp scratch = keel::get_scratch(mr);
-    auto Vv = vw.viewComplex(scratch);
-    auto Dv = dw.viewComplex(scratch);
+    auto Vv = coerce::viewComplex(vw, scratch);
+    auto Dv = coerce::viewComplex(dw, scratch);
 
     auto VRout = Value::matrix(n, n, ValueType::DOUBLE, mr);
     auto DRout = Value::matrix(n, n, ValueType::DOUBLE, mr);
     if (!keel::linalg::cdf2rdf(
             keel::MatRef<keel::c64>(Vv, n, n),
             keel::MatRef<keel::c64>(Dv, n, n),
-            keel::MutMatRef<keel::f64>({VRout.doubleDataMut(), n * n}, n, n),
-            keel::MutMatRef<keel::f64>({DRout.doubleDataMut(), n * n}, n, n)).is_ok()) {
+            keel::MutMatRef<keel::f64>({VRout.dataMut<keel::f64>(), n * n}, n, n),
+            keel::MutMatRef<keel::f64>({DRout.dataMut<keel::f64>(), n * n}, n, n)).is_ok()) {
         throw Error("cdf2rdf: complex eigenvalues must come in conjugate pairs",
                     0, 0, "cdf2rdf", "", "numkit:cdf2rdf:badPair");
     }
@@ -82,16 +83,16 @@ void rsf2csf(const Value &u, const Value &t, keel::MutArrayRef<Value> outs, keel
     const Value uw = numkit::widenSingleToDouble(u, mr);
     const Value tw = numkit::widenSingleToDouble(t, mr);
     keel::ArenaTemp scratch = keel::get_scratch(mr);
-    auto Ur = uw.viewMatDouble(scratch);
-    auto Tr = tw.viewMatDouble(scratch);
+    auto Ur = coerce::viewMatDouble(uw, scratch);
+    auto Tr = coerce::viewMatDouble(tw, scratch);
 
     auto Uout = Value::matrix(n, n, ValueType::COMPLEX, mr);
     auto Tout = Value::matrix(n, n, ValueType::COMPLEX, mr);
     keel::discard(keel::linalg::rsf2csf(
         Ur,
         Tr,
-        keel::MutMatRef<keel::c64>({Uout.complexDataMut(), n * n}, n, n),
-        keel::MutMatRef<keel::c64>({Tout.complexDataMut(), n * n}, n, n)));
+        keel::MutMatRef<keel::c64>({Uout.dataMut<keel::c64>(), n * n}, n, n),
+        keel::MutMatRef<keel::c64>({Tout.dataMut<keel::c64>(), n * n}, n, n)));
     if (!outs.empty()) outs[0] = numkit::narrowDoubleToSingleIf(Uout, wantSingle, mr);
     if (outs.size() >= 2u) outs[1] = numkit::narrowDoubleToSingleIf(Tout, wantSingle, mr);
 }

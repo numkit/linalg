@@ -15,6 +15,7 @@
 #include <numkit/value/argcheck.hpp>
 #include <numkit/value/error.hpp>
 #include <numkit/value/value.hpp>
+#include <numkit/value/coercions.hpp>
 
 namespace numkit::linalg {
 
@@ -24,31 +25,31 @@ bool isbandedImpl(const Value &A, keel::i64 lower, keel::i64 upper)
 {
     keel::ArenaTemp scratch = keel::get_scratch(nullptr);
     return A.isComplex()
-        ? keel::linalg::is_banded(A.viewMatComplex(scratch), lower, upper)
-        : keel::linalg::is_banded(A.viewMatDouble(scratch), lower, upper);
+        ? keel::linalg::is_banded(coerce::viewMatComplex(A, scratch), lower, upper)
+        : keel::linalg::is_banded(coerce::viewMatDouble(A, scratch), lower, upper);
 }
 
 bool issymmetricImpl(const Value &A, bool skew)
 {
     keel::ArenaTemp scratch = keel::get_scratch(nullptr);
     return A.isComplex()
-        ? keel::linalg::is_symmetric_exact(A.viewMatComplex(scratch), skew)
-        : keel::linalg::is_symmetric_exact(A.viewMatDouble(scratch), skew);
+        ? keel::linalg::is_symmetric_exact(coerce::viewMatComplex(A, scratch), skew)
+        : keel::linalg::is_symmetric_exact(coerce::viewMatDouble(A, scratch), skew);
 }
 
 bool ishermitianImpl(const Value &A, bool skew)
 {
     if (!A.isComplex()) return issymmetricImpl(A, skew);
     keel::ArenaTemp scratch = keel::get_scratch(nullptr);
-    return keel::linalg::is_hermitian_exact(A.viewMatComplex(scratch), skew);
+    return keel::linalg::is_hermitian_exact(coerce::viewMatComplex(A, scratch), skew);
 }
 
 keel::Pair<keel::i64, keel::i64> bandwidthImpl(const Value &A)
 {
     keel::ArenaTemp scratch = keel::get_scratch(nullptr);
     return A.isComplex()
-        ? keel::linalg::matrix_bandwidth(A.viewMatComplex(scratch))
-        : keel::linalg::matrix_bandwidth(A.viewMatDouble(scratch));
+        ? keel::linalg::matrix_bandwidth(coerce::viewMatComplex(A, scratch))
+        : keel::linalg::matrix_bandwidth(coerce::viewMatDouble(A, scratch));
 }
 
 bool parseSkewOpt(const Value &v, const char *who)

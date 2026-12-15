@@ -14,6 +14,7 @@
 #include <numkit/value/argcheck.hpp>
 #include <numkit/value/error.hpp>
 #include <numkit/value/value.hpp>
+#include <numkit/value/coercions.hpp>
 
 namespace numkit::linalg {
 
@@ -45,18 +46,18 @@ qrinsert_col(const Value &Q, const Value &R, keel::usize k_1based, const Value &
     const Value Rw = numkit::widenSingleToDouble(R, mr);
 
     keel::ArenaTemp scratch = keel::get_scratch(mr);
-    const keel::ArrayRef<keel::f64> xb = x.viewDouble(scratch);
+    const keel::ArrayRef<keel::f64> xb = coerce::viewDouble(x, scratch);
 
     auto Q1 = Value::matrix(m, m, ValueType::DOUBLE, mr);
     auto R1 = Value::matrix(m, n + 1, ValueType::DOUBLE, mr);
     if (m > 0) {
         keel::discard(keel::linalg::qr_insert_col(
-            keel::MatRef<keel::f64>({Qw.doubleData(), m * m}, m, m),
-            (n > 0) ? keel::MatRef<keel::f64>({Rw.doubleData(), m * n}, m, n) : keel::MatRef<keel::f64>{},
+            keel::MatRef<keel::f64>({Qw.data<keel::f64>(), m * m}, m, m),
+            (n > 0) ? keel::MatRef<keel::f64>({Rw.data<keel::f64>(), m * n}, m, n) : keel::MatRef<keel::f64>{},
             k_1based - 1,
             xb,
-            keel::MutMatRef<keel::f64>({Q1.doubleDataMut(), m * m}, m, m),
-            keel::MutMatRef<keel::f64>({R1.doubleDataMut(), m * (n + 1)}, m, n + 1),
+            keel::MutMatRef<keel::f64>({Q1.dataMut<keel::f64>(), m * m}, m, m),
+            keel::MutMatRef<keel::f64>({R1.dataMut<keel::f64>(), m * (n + 1)}, m, n + 1),
             mr));
     }
     return keel::make_tuple(
@@ -90,17 +91,17 @@ qrinsert_row(const Value &Q, const Value &R, keel::usize k_1based, const Value &
     const Value Rw = numkit::widenSingleToDouble(R, mr);
 
     keel::ArenaTemp scratch = keel::get_scratch(mr);
-    const keel::ArrayRef<keel::f64> xb = x.viewDouble(scratch);
+    const keel::ArrayRef<keel::f64> xb = coerce::viewDouble(x, scratch);
 
     auto Q1 = Value::matrix(m + 1, m + 1, ValueType::DOUBLE, mr);
     auto R1 = Value::matrix(m + 1, n, ValueType::DOUBLE, mr);
     keel::discard(keel::linalg::qr_insert_row(
-        (m > 0) ? keel::MatRef<keel::f64>({Qw.doubleData(), m * m}, m, m) : keel::MatRef<keel::f64>{},
-        (m > 0 && n > 0) ? keel::MatRef<keel::f64>({Rw.doubleData(), m * n}, m, n) : keel::MatRef<keel::f64>{},
+        (m > 0) ? keel::MatRef<keel::f64>({Qw.data<keel::f64>(), m * m}, m, m) : keel::MatRef<keel::f64>{},
+        (m > 0 && n > 0) ? keel::MatRef<keel::f64>({Rw.data<keel::f64>(), m * n}, m, n) : keel::MatRef<keel::f64>{},
         k_1based - 1,
         xb,
-        keel::MutMatRef<keel::f64>({Q1.doubleDataMut(), (m + 1) * (m + 1)}, m + 1, m + 1),
-        (n > 0) ? keel::MutMatRef<keel::f64>({R1.doubleDataMut(), (m + 1) * n}, m + 1, n) : keel::MutMatRef<keel::f64>{}));
+        keel::MutMatRef<keel::f64>({Q1.dataMut<keel::f64>(), (m + 1) * (m + 1)}, m + 1, m + 1),
+        (n > 0) ? keel::MutMatRef<keel::f64>({R1.dataMut<keel::f64>(), (m + 1) * n}, m + 1, n) : keel::MutMatRef<keel::f64>{}));
     return keel::make_tuple(
         numkit::narrowDoubleToSingleIf(Q1, wantSingle, mr),
         numkit::narrowDoubleToSingleIf(R1, wantSingle, mr));
@@ -134,13 +135,13 @@ qrdelete_col(const Value &Q, const Value &R, keel::usize k_1based,
     auto R1 = Value::matrix(m, n - 1, ValueType::DOUBLE, mr);
     if (m > 0 && n > 1) {
         keel::discard(keel::linalg::qr_delete_col(
-            keel::MatRef<keel::f64>({Qw.doubleData(), m * m}, m, m),
-            keel::MatRef<keel::f64>({Rw.doubleData(), m * n}, m, n),
+            keel::MatRef<keel::f64>({Qw.data<keel::f64>(), m * m}, m, m),
+            keel::MatRef<keel::f64>({Rw.data<keel::f64>(), m * n}, m, n),
             k_1based - 1,
-            keel::MutMatRef<keel::f64>({Q1.doubleDataMut(), m * m}, m, m),
-            keel::MutMatRef<keel::f64>({R1.doubleDataMut(), m * (n - 1)}, m, n - 1)));
+            keel::MutMatRef<keel::f64>({Q1.dataMut<keel::f64>(), m * m}, m, m),
+            keel::MutMatRef<keel::f64>({R1.dataMut<keel::f64>(), m * (n - 1)}, m, n - 1)));
     } else if (m > 0) {
-        keel::copy_n(Qw.doubleData(), m * m, Q1.doubleDataMut());
+        keel::copy_n(Qw.data<keel::f64>(), m * m, Q1.dataMut<keel::f64>());
     }
     return keel::make_tuple(
         numkit::narrowDoubleToSingleIf(Q1, wantSingle, mr),
@@ -175,11 +176,11 @@ qrdelete_row(const Value &Q, const Value &R, keel::usize k_1based,
     auto R1 = Value::matrix(m - 1, n, ValueType::DOUBLE, mr);
     if (m > 1) {
         keel::discard(keel::linalg::qr_delete_row(
-            keel::MatRef<keel::f64>({Qw.doubleData(), m * m}, m, m),
-            (n > 0) ? keel::MatRef<keel::f64>({Rw.doubleData(), m * n}, m, n) : keel::MatRef<keel::f64>{},
+            keel::MatRef<keel::f64>({Qw.data<keel::f64>(), m * m}, m, m),
+            (n > 0) ? keel::MatRef<keel::f64>({Rw.data<keel::f64>(), m * n}, m, n) : keel::MatRef<keel::f64>{},
             k_1based - 1,
-            keel::MutMatRef<keel::f64>({Q1.doubleDataMut(), (m - 1) * (m - 1)}, m - 1, m - 1),
-            (n > 0) ? keel::MutMatRef<keel::f64>({R1.doubleDataMut(), (m - 1) * n}, m - 1, n) : keel::MutMatRef<keel::f64>{},
+            keel::MutMatRef<keel::f64>({Q1.dataMut<keel::f64>(), (m - 1) * (m - 1)}, m - 1, m - 1),
+            (n > 0) ? keel::MutMatRef<keel::f64>({R1.dataMut<keel::f64>(), (m - 1) * n}, m - 1, n) : keel::MutMatRef<keel::f64>{},
             mr));
     }
     return keel::make_tuple(
@@ -213,19 +214,19 @@ void qrupdate(const Value &q, const Value &r, const Value &u, const Value &v,
 
     auto Q1 = Value::matrix(m, m, ValueType::DOUBLE, mr);
     auto R1 = Value::matrix(m, n, ValueType::DOUBLE, mr);
-    keel::copy(Qw.doubleData(), Qw.doubleData() + m * m, Q1.doubleDataMut());
-    keel::copy(Rw.doubleData(), Rw.doubleData() + m * n, R1.doubleDataMut());
+    keel::copy(Qw.data<keel::f64>(), Qw.data<keel::f64>() + m * m, Q1.dataMut<keel::f64>());
+    keel::copy(Rw.data<keel::f64>(), Rw.data<keel::f64>() + m * n, R1.dataMut<keel::f64>());
 
     keel::ArenaTemp scratch = keel::get_scratch(mr);
-    const keel::ArrayRef<keel::f64> ub = u.viewDouble(scratch);
-    const keel::ArrayRef<keel::f64> vb = v.viewDouble(scratch);
+    const keel::ArrayRef<keel::f64> ub = coerce::viewDouble(u, scratch);
+    const keel::ArrayRef<keel::f64> vb = coerce::viewDouble(v, scratch);
 
     if (m > 0 && n > 0) {
         keel::discard(keel::linalg::qr_update(
             ub,
             vb,
-            keel::MutMatRef<keel::f64>({Q1.doubleDataMut(), m * m}, m, m),
-            keel::MutMatRef<keel::f64>({R1.doubleDataMut(), m * n}, m, n),
+            keel::MutMatRef<keel::f64>({Q1.dataMut<keel::f64>(), m * m}, m, m),
+            keel::MutMatRef<keel::f64>({R1.dataMut<keel::f64>(), m * n}, m, n),
             mr));
     }
     if (!outs.empty()) outs[0] = numkit::narrowDoubleToSingleIf(Q1, wantSingle, mr);
@@ -319,15 +320,15 @@ void cholupdate(const Value &r, const Value &x, const Value &sign,
 
     const Value Rw = numkit::widenSingleToDouble(r, mr);
     auto out = Value::matrix(n, n, ValueType::DOUBLE, mr);
-    keel::copy(Rw.doubleData(), Rw.doubleData() + n * n, out.doubleDataMut());
+    keel::copy(Rw.data<keel::f64>(), Rw.data<keel::f64>() + n * n, out.dataMut<keel::f64>());
 
     keel::ArenaTemp scratch = keel::get_scratch(mr);
-    const keel::ArrayRef<keel::f64> xb = x.viewDouble(scratch);
+    const keel::ArrayRef<keel::f64> xb = coerce::viewDouble(x, scratch);
 
     if (!keel::linalg::cholesky_update(
             xb,
             /*downdate=*/(sgn == -1),
-            keel::MutMatRef<keel::f64>({out.doubleDataMut(), n * n}, n, n),
+            keel::MutMatRef<keel::f64>({out.dataMut<keel::f64>(), n * n}, n, n),
             mr).is_ok()) {
         if (outs.size() >= 2u) {
             outs[0] = numkit::narrowDoubleToSingleIf(out, wantSingle, mr);

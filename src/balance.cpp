@@ -16,6 +16,7 @@
 #include <numkit/value/error.hpp>
 #include <numkit/value/value.hpp>
 #include <numkit/value/value_factory.hpp>
+#include <numkit/value/coercions.hpp>
 
 namespace numkit::linalg {
 
@@ -56,17 +57,17 @@ void balance(const Value &a, const Value &opt, keel::MutArrayRef<Value> outs, ke
         keel::Array<keel::usize> perm(n, scratch.allocator());
 
         if (Aw.isComplex()) {
-            keel::copy(Aw.complexData(), Aw.complexData() + n * n, B.complexDataMut());
+            keel::copy(Aw.data<keel::c64>(), Aw.data<keel::c64>() + n * n, B.dataMut<keel::c64>());
             keel::discard(keel::linalg::balance_matrix(
                 !noperm,
-                keel::MutMatRef<keel::c64>({B.complexDataMut(), n * n}, n, n),
+                keel::MutMatRef<keel::c64>({B.dataMut<keel::c64>(), n * n}, n, n),
                 keel::MutArrayRef<keel::f64>(d.data(), n),
                 keel::MutArrayRef<keel::usize>(perm.data(), n)));
         } else {
-            keel::copy(Aw.doubleData(), Aw.doubleData() + n * n, B.doubleDataMut());
+            keel::copy(Aw.data<keel::f64>(), Aw.data<keel::f64>() + n * n, B.dataMut<keel::f64>());
             keel::discard(keel::linalg::balance_matrix(
                 !noperm,
-                keel::MutMatRef<keel::f64>({B.doubleDataMut(), n * n}, n, n),
+                keel::MutMatRef<keel::f64>({B.dataMut<keel::f64>(), n * n}, n, n),
                 keel::MutArrayRef<keel::f64>(d.data(), n),
                 keel::MutArrayRef<keel::usize>(perm.data(), n)));
         }
@@ -85,7 +86,7 @@ void balance(const Value &a, const Value &opt, keel::MutArrayRef<Value> outs, ke
             outs[0] = Value::matrix(0, 0, wantSingle ? ValueType::SINGLE : ValueType::DOUBLE, mr);
         } else {
             keel::ArenaTemp scratch = keel::get_scratch(mr);
-            Value T = fromDiag(d_col.viewDouble(scratch), n, n, ValueType::DOUBLE, mr);
+            Value T = fromDiag(coerce::viewDouble(d_col, scratch), n, n, ValueType::DOUBLE, mr);
             outs[0] = numkit::narrowDoubleToSingleIf(T, wantSingle, mr);
         }
         outs[1] = keel::move(B);

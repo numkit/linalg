@@ -53,7 +53,7 @@ void svdsketch(const Value &a, const Value &tol, keel::MutArrayRef<Value> outs, 
     keel::Array<keel::f64> vBuf(n * l, sa);
 
     auto res = keel::linalg::svd_sketch(
-        keel::MatRef<keel::f64>({Aw.doubleData(), m * n}, m, n),
+        keel::MatRef<keel::f64>({Aw.data<keel::f64>(), m * n}, m, n),
         keel::MatRef<keel::f64>(omega.as_ref(), n, l),
         tolVal,
         keel::MutMatRef<keel::f64>({uBuf.data(), m * l}, m, l),
@@ -67,8 +67,8 @@ void svdsketch(const Value &a, const Value &tol, keel::MutArrayRef<Value> outs, 
     auto Ur = Value::matrix(m, rankVal, ValueType::DOUBLE, mr);
     auto Vr = Value::matrix(n, rankVal, ValueType::DOUBLE, mr);
 
-    keel::copy_n(uBuf.data(), m * rankVal, Ur.doubleDataMut());
-    keel::copy_n(vBuf.data(), n * rankVal, Vr.doubleDataMut());
+    keel::copy_n(uBuf.data(), m * rankVal, Ur.dataMut<keel::f64>());
+    keel::copy_n(vBuf.data(), n * rankVal, Vr.dataMut<keel::f64>());
     auto Sr = fromDiag(sBuf.as_ref().slice(0u, rankVal), mr);
 
     if (!outs.empty()) outs[0] = numkit::narrowDoubleToSingleIf(Ur, wantSingle, mr);
@@ -106,13 +106,13 @@ void svdappend(const Value &u, const Value &s, const Value &v,
     keel::Array<keel::f64> sVec(dim, scratch.allocator());
 
     if (!keel::linalg::svd_append(
-            keel::MatRef<keel::f64>({Uw.doubleData(), m * k}, m, k),
-            keel::MatRef<keel::f64>({Sw.doubleData(), k * k}, k, k),
-            keel::MatRef<keel::f64>({Vw.doubleData(), n * k}, n, k),
-            keel::MatRef<keel::f64>({A_neww.doubleData(), m * p}, m, p),
-            keel::MutMatRef<keel::f64>({U_out.doubleDataMut(), m * dim}, m, dim),
+            keel::MatRef<keel::f64>({Uw.data<keel::f64>(), m * k}, m, k),
+            keel::MatRef<keel::f64>({Sw.data<keel::f64>(), k * k}, k, k),
+            keel::MatRef<keel::f64>({Vw.data<keel::f64>(), n * k}, n, k),
+            keel::MatRef<keel::f64>({A_neww.data<keel::f64>(), m * p}, m, p),
+            keel::MutMatRef<keel::f64>({U_out.dataMut<keel::f64>(), m * dim}, m, dim),
             keel::MutArrayRef<keel::f64>(sVec.data(), dim),
-            keel::MutMatRef<keel::f64>({V_out.doubleDataMut(), n_new * dim}, n_new, dim),
+            keel::MutMatRef<keel::f64>({V_out.dataMut<keel::f64>(), n_new * dim}, n_new, dim),
             scratch.allocator()).is_ok()) {
         throw Error("svdappend: incremental update failed", 0, 0, "svdappend", "", "numkit:svdappend:failed");
     }

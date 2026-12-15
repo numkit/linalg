@@ -23,6 +23,7 @@
 #include <numkit/value/value.hpp>
 #include <numkit/value/tensor_ops.hpp>
 #include <numkit/value/value_factory.hpp>
+#include <numkit/value/coercions.hpp>
 
 namespace numkit::linalg {
 
@@ -35,7 +36,7 @@ bool isHermitianComplexApprox(const Value &A, keel::f64 tol = 1e-10)
     const keel::usize n = keel::as<keel::usize>(A.dims().dim(1));
     if (m != n) return false;
     keel::ArenaTemp scratch = keel::get_scratch();
-    return keel::linalg::is_hermitian_approx(A.viewMatComplex(scratch), tol);
+    return keel::linalg::is_hermitian_approx(coerce::viewMatComplex(A, scratch), tol);
 }
 
 Value eigValuesAuto(const Value &M, keel::Allocator *mr)
@@ -63,22 +64,22 @@ Value leftEigenvectors(const Value &M, const Value &D, keel::Allocator *mr)
     keel::ArenaTemp scratch = keel::get_scratch(mr);
     Value Mt = Value::matrixUninit(n, n, ValueType::DOUBLE, scratch.allocator());
     if (!keel::linalg::transpose(
-             M.viewMatDouble(scratch),
-             keel::MutMatRef<keel::f64>({Mt.doubleDataMut(), n * n}, n, n)).is_ok()) {
+             coerce::viewMatDouble(M, scratch),
+             keel::MutMatRef<keel::f64>({Mt.dataMut<keel::f64>(), n * n}, n, n)).is_ok()) {
         throw Error("eig: failed to transpose matrix",
                     0, 0, "eig", "", "numkit:eig:transposeFailed");
     }
 
     auto [VL, DL] = eigVDAuto(Mt, mr);
-    const keel::ArrayRef<keel::f64> dRight = diagCol(D, scratch.allocator()).viewDouble(scratch);
-    const keel::ArrayRef<keel::f64> dLeft = diagCol(DL, scratch.allocator()).viewDouble(scratch);
+    const keel::ArrayRef<keel::f64> dRight = coerce::viewDouble(diagCol(D, scratch.allocator()), scratch);
+    const keel::ArrayRef<keel::f64> dLeft = coerce::viewDouble(diagCol(DL, scratch.allocator()), scratch);
 
     Value W = Value::matrix(n, n, ValueType::DOUBLE, mr);
     keel::linalg::match_and_normalize_left_eigvecs(
-        VL.viewMatDouble(scratch),
+        coerce::viewMatDouble(VL, scratch),
         dRight,
         dLeft,
-        keel::MutMatRef<keel::f64>({W.doubleDataMut(), n * n}, n, n),
+        keel::MutMatRef<keel::f64>({W.dataMut<keel::f64>(), n * n}, n, n),
         scratch.allocator());
     return numkit::narrowDoubleToSingleIf(W, M.type() == ValueType::SINGLE, mr);
 }
@@ -105,7 +106,7 @@ keel::Tuple<Value, Value> eig_general_VDW(const Value &A, bool wantW, Value *wOu
 
     keel::ArenaTemp scratch = keel::get_scratch(mr);
     if (Aw.isComplex() && isHermitianComplexApprox(Aw)) {
-        const keel::MatRef<keel::c64> AcMat = Aw.viewMatComplex(scratch);
+        const keel::MatRef<keel::c64> AcMat = coerce::viewMatComplex(Aw, scratch);
         keel::Array<keel::c64> Uc(n * n, scratch.allocator());
         keel::Array<keel::c64> Tc(n * n, scratch.allocator());
         if (!keel::linalg::schur_complex(
@@ -121,8 +122,8 @@ keel::Tuple<Value, Value> eig_general_VDW(const Value &A, bool wantW, Value *wOu
         keel::linalg::sort_hermitian_schur_eigenpairs(
             keel::MatRef<keel::c64>(Uc.as_ref(), n, n),
             keel::MatRef<keel::c64>(Tc.as_ref(), n, n),
-            keel::MutMatRef<keel::c64>({Vout.complexDataMut(), n * n}, n, n),
-            keel::MutMatRef<keel::f64>({Dout.doubleDataMut(), n * n}, n, n),
+            keel::MutMatRef<keel::c64>({Vout.dataMut<keel::c64>(), n * n}, n, n),
+            keel::MutMatRef<keel::f64>({Dout.dataMut<keel::f64>(), n * n}, n, n),
             scratch.allocator());
         Value Vf = numkit::narrowDoubleToSingleIf(numkit::narrowComplexIfReal(Vout, mr), wantSingle, mr);
         if (wantW && wOut) *wOut = Vf;
@@ -134,21 +135,21 @@ keel::Tuple<Value, Value> eig_general_VDW(const Value &A, bool wantW, Value *wOu
     keel::MutMatRef<keel::c64> wRef{};
     if (wantW) {
         Wout = createComplexMatrix(n, n, mr);
-        wRef = keel::MutMatRef<keel::c64>({Wout.complexDataMut(), n * n}, n, n);
+        wRef = keel::MutMatRef<keel::c64>({Wout.dataMut<keel::c64>(), n * n}, n, n);
     }
     keel::Array<keel::c64> evals(n, scratch.allocator());
     const keel::Error err = Aw.isComplex()
         ? keel::linalg::eig_general(
-              Aw.viewMatComplex(scratch),
+              coerce::viewMatComplex(Aw, scratch),
               keel::MutArrayRef<keel::c64>(evals.data(), n),
               wRef,
-              keel::MutMatRef<keel::c64>({Vout.complexDataMut(), n * n}, n, n),
+              keel::MutMatRef<keel::c64>({Vout.dataMut<keel::c64>(), n * n}, n, n),
               mr)
         : keel::linalg::eig_general(
-              keel::MatRef<keel::f64>({Aw.doubleData(), n * n}, n, n),
+              keel::MatRef<keel::f64>({Aw.data<keel::f64>(), n * n}, n, n),
               keel::MutArrayRef<keel::c64>(evals.data(), n),
               wRef,
-              keel::MutMatRef<keel::c64>({Vout.complexDataMut(), n * n}, n, n),
+              keel::MutMatRef<keel::c64>({Vout.dataMut<keel::c64>(), n * n}, n, n),
               mr);
     if (!err.is_ok()) {
         throw Error("eig: QR iteration failed to converge",
@@ -204,9 +205,9 @@ eig_generalized_VDW(const Value &A, const Value &B, bool forceQz, bool wantW, Va
         keel::Array<keel::f64> evals(n, scratch.allocator());
         auto V = Value::matrix(n, n, ValueType::DOUBLE, mr);
         if (keel::linalg::eig_sym_generalized(
-                keel::MatRef<keel::f64>({Aw.doubleData(), n * n}, n, n),
-                keel::MatRef<keel::f64>({Bw.doubleData(), n * n}, n, n),
-                keel::MutMatRef<keel::f64>({V.doubleDataMut(), n * n}, n, n),
+                keel::MatRef<keel::f64>({Aw.data<keel::f64>(), n * n}, n, n),
+                keel::MatRef<keel::f64>({Bw.data<keel::f64>(), n * n}, n, n),
+                keel::MutMatRef<keel::f64>({V.dataMut<keel::f64>(), n * n}, n, n),
                 keel::MutArrayRef<keel::f64>(evals.data(), n),
                 mr).is_ok()) {
             auto D = fromDiag(evals.as_ref(), n, n, ValueType::DOUBLE, mr);
@@ -217,8 +218,8 @@ eig_generalized_VDW(const Value &A, const Value &B, bool forceQz, bool wantW, Va
     }
 
     keel::ArenaTemp scratch = keel::get_scratch(mr);
-    const keel::MatRef<keel::c64> Ac = Aw.viewMatComplex(scratch);
-    const keel::MatRef<keel::c64> Bc = Bw.viewMatComplex(scratch);
+    const keel::MatRef<keel::c64> Ac = coerce::viewMatComplex(Aw, scratch);
+    const keel::MatRef<keel::c64> Bc = coerce::viewMatComplex(Bw, scratch);
 
     keel::Array<keel::c64> AAc(n * n, scratch.allocator());
     keel::Array<keel::c64> BBc(n * n, scratch.allocator());
@@ -235,7 +236,7 @@ eig_generalized_VDW(const Value &A, const Value &B, bool forceQz, bool wantW, Va
     }
 
     auto Vout = createComplexMatrix(n, n, mr);
-    keel::c64 *Vd = Vout.complexDataMut();
+    keel::c64 *Vd = Vout.dataMut<keel::c64>();
 
     keel::Array<keel::c64> evals(n, scratch.allocator());
     keel::discard(keel::linalg::qz_complex_eigenvectors(
@@ -246,7 +247,7 @@ eig_generalized_VDW(const Value &A, const Value &B, bool forceQz, bool wantW, Va
         keel::MutArrayRef<keel::c64>(evals.data(), n),
         mr));
     Value Dout = fromDiag(evals.as_ref(), n, n, ValueType::COMPLEX, mr);
-    keel::c64 *Dd = Dout.complexDataMut();
+    keel::c64 *Dd = Dout.dataMut<keel::c64>();
 
     if (wantW && wOut) {
         auto Wout = createComplexMatrix(n, n, mr);
@@ -254,7 +255,7 @@ eig_generalized_VDW(const Value &A, const Value &B, bool forceQz, bool wantW, Va
             keel::MatRef<keel::c64>(AAc.as_ref(), n, n),
             keel::MatRef<keel::c64>(BBc.as_ref(), n, n),
             keel::MatRef<keel::c64>(Qc.as_ref(), n, n),
-            keel::MutMatRef<keel::c64>({Wout.complexDataMut(), n * n}, n, n),
+            keel::MutMatRef<keel::c64>({Wout.dataMut<keel::c64>(), n * n}, n, n),
             mr));
         *wOut = numkit::narrowDoubleToSingleIf(numkit::narrowComplexIfReal(Wout, mr), wantSingle, mr);
     }
@@ -268,8 +269,8 @@ eig_generalized_VDW(const Value &A, const Value &B, bool forceQz, bool wantW, Va
         if (keel::linalg::clean_real_spectrum({{Vd, n * n}, n, n}, {{Dd, n * n}, n, n}, imagTol, true)) {
             auto Vr = Value::matrixUninit(n, n, ValueType::DOUBLE, mr);
             auto Dr = Value::matrixUninit(n, n, ValueType::DOUBLE, mr);
-            keel::vmath::real(Vd, Vr.doubleDataMut(), n * n);
-            keel::vmath::real(Dd, Dr.doubleDataMut(), n * n);
+            keel::vmath::real(Vd, Vr.dataMut<keel::f64>(), n * n);
+            keel::vmath::real(Dd, Dr.dataMut<keel::f64>(), n * n);
             return keel::make_tuple(
                 numkit::narrowDoubleToSingleIf(Vr, wantSingle, mr),
                 numkit::narrowDoubleToSingleIf(Dr, wantSingle, mr));
@@ -306,24 +307,24 @@ Value eig_general_values(const Value &A, keel::Allocator *mr)
     if (isHermitianComplexApprox(Aw)) {
         Value diagT = diagCol(T, scratch.allocator());
         auto out = Value::matrixUninit(n, 1, ValueType::DOUBLE, mr);
-        keel::f64 *od = out.doubleDataMut();
+        keel::f64 *od = out.dataMut<keel::f64>();
         if (diagT.isComplex()) {
-            keel::vmath::real(diagT.viewComplex(scratch).data(), od, n);
+            keel::vmath::real(coerce::viewComplex(diagT, scratch).data(), od, n);
         } else {
-            diagT.copyAsDouble({od, n});
+            coerce::copyAsDouble(diagT, {od, n});
         }
         keel::sort(od, od + n);
         return numkit::narrowDoubleToSingleIf(out, wantSingle, mr);
     }
 
     auto out = createComplexMatrix(n, 1, mr);
-    keel::c64 *o = out.complexDataMut();
+    keel::c64 *o = out.dataMut<keel::c64>();
 
     if (T.isComplex()) {
-        diagCol(T, scratch.allocator()).copyAsComplex({o, n});
+        coerce::copyAsComplex(diagCol(T, scratch.allocator()), {o, n});
     } else {
         keel::discard(keel::linalg::schur_quasi_tri_eigvals(
-            {{T.doubleData(), n * n}, n, n}, {o, n}, 0.0));
+            {{T.data<keel::f64>(), n * n}, n, n}, {o, n}, 0.0));
     }
     return numkit::narrowDoubleToSingleIf(numkit::narrowComplexIfReal(out, mr), wantSingle, mr);
 }
@@ -343,7 +344,7 @@ bool isSymmetricApprox(const Value &A, keel::f64 tol)
     if (m != n) return false;
     if (n == 0) return true;
     keel::ArenaTemp scratch = keel::get_scratch();
-    return keel::linalg::is_symmetric_approx(A.viewMatDouble(scratch), tol);
+    return keel::linalg::is_symmetric_approx(coerce::viewMatDouble(A, scratch), tol);
 }
 
 keel::Tuple<Value, Value>
@@ -375,8 +376,8 @@ eig_symmetric(const Value &A, keel::Allocator *mr)
 
     auto Vout = Value::matrix(n, n, ValueType::DOUBLE, mr);
     keel::discard(keel::linalg::eig_sym(
-        keel::MatRef<keel::f64>({Aw.doubleData(), n * n}, n, n),
-        keel::MutMatRef<keel::f64>({Vout.doubleDataMut(), n * n}, n, n),
+        keel::MatRef<keel::f64>({Aw.data<keel::f64>(), n * n}, n, n),
+        keel::MutMatRef<keel::f64>({Vout.dataMut<keel::f64>(), n * n}, n, n),
         keel::MutArrayRef<keel::f64>(evals.data(), n),
         mr));
 
@@ -435,10 +436,10 @@ bool try_eigs_generalized_smallestabs(const Value &A, const Value &B, keel::usiz
     keel::Array<keel::f64> evals(k, scratch.allocator());
     auto V = Value::matrix(n, k, ValueType::DOUBLE, mr);
     if (!keel::linalg::eigs_sym_generalized_smallest_abs(
-            keel::MatRef<keel::f64>({Aw.doubleData(), n * n}, n, n),
-            keel::MatRef<keel::f64>({Bw.doubleData(), n * n}, n, n),
+            keel::MatRef<keel::f64>({Aw.data<keel::f64>(), n * n}, n, n),
+            keel::MatRef<keel::f64>({Bw.data<keel::f64>(), n * n}, n, n),
             k,
-            keel::MutMatRef<keel::f64>({V.doubleDataMut(), n * k}, n, k),
+            keel::MutMatRef<keel::f64>({V.dataMut<keel::f64>(), n * k}, n, k),
             keel::MutArrayRef<keel::f64>(evals.data(), k),
             mr).is_ok()) {
         return false;
@@ -467,22 +468,22 @@ Value polyOfMatrix(const Value &a, keel::Allocator *mr)
     const bool wantSingle = detail::isSingleFloat(a);
     if (n == 0) {
         auto out = Value::matrix(1, 1, ValueType::DOUBLE, mr);
-        out.doubleDataMut()[0] = 1.0;
+        out.dataMut<keel::f64>()[0] = 1.0;
         return numkit::narrowDoubleToSingleIf(out, wantSingle, mr);
     }
 
     Value evals = detail::eig_general_values(a, mr);
     keel::ArenaTemp scratch = keel::get_scratch(mr);
-    const keel::ArrayRef<keel::c64> evView = evals.viewComplex(scratch);
+    const keel::ArrayRef<keel::c64> evView = coerce::viewComplex(evals, scratch);
 
     if (!a.isComplex()) {
         auto out = Value::matrixUninit(1, n + 1, ValueType::DOUBLE, mr);
-        keel::discard(stem::poly::from_roots_into(evView, {out.doubleDataMut(), n + 1}, scratch.allocator()));
+        keel::discard(stem::poly::from_roots_into(evView, {out.dataMut<keel::f64>(), n + 1}, scratch.allocator()));
         return numkit::narrowDoubleToSingleIf(out, wantSingle, mr);
     }
 
     auto out = Value::matrixUninit(1, n + 1, ValueType::COMPLEX, mr);
-    keel::discard(stem::poly::from_roots_into(evView, {out.complexDataMut(), n + 1}));
+    keel::discard(stem::poly::from_roots_into(evView, {out.dataMut<keel::c64>(), n + 1}));
     return numkit::narrowComplexIfReal(numkit::narrowDoubleToSingleIf(out, wantSingle, mr), mr);
 }
 

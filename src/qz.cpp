@@ -16,6 +16,7 @@
 #include <numkit/value/error.hpp>
 #include <numkit/value/value.hpp>
 #include <numkit/value/value_factory.hpp>
+#include <numkit/value/coercions.hpp>
 
 namespace numkit::linalg {
 
@@ -64,12 +65,12 @@ void qz(const Value &a, const Value &b, const Value &flag,
         auto Q_out  = Value::matrix(n, n, ValueType::DOUBLE, mr);
         auto Z_out  = Value::matrix(n, n, ValueType::DOUBLE, mr);
         if (!keel::linalg::qz_real(
-                keel::MatRef<keel::f64>({Aw.doubleData(), n * n}, n, n),
-                keel::MatRef<keel::f64>({Bw.doubleData(), n * n}, n, n),
-                keel::MutMatRef<keel::f64>({AA_out.doubleDataMut(), n * n}, n, n),
-                keel::MutMatRef<keel::f64>({BB_out.doubleDataMut(), n * n}, n, n),
-                keel::MutMatRef<keel::f64>({Q_out.doubleDataMut(), n * n}, n, n),
-                keel::MutMatRef<keel::f64>({Z_out.doubleDataMut(), n * n}, n, n),
+                keel::MatRef<keel::f64>({Aw.data<keel::f64>(), n * n}, n, n),
+                keel::MatRef<keel::f64>({Bw.data<keel::f64>(), n * n}, n, n),
+                keel::MutMatRef<keel::f64>({AA_out.dataMut<keel::f64>(), n * n}, n, n),
+                keel::MutMatRef<keel::f64>({BB_out.dataMut<keel::f64>(), n * n}, n, n),
+                keel::MutMatRef<keel::f64>({Q_out.dataMut<keel::f64>(), n * n}, n, n),
+                keel::MutMatRef<keel::f64>({Z_out.dataMut<keel::f64>(), n * n}, n, n),
                 mr).is_ok()) {
             throw Error("qz: QZ iteration failed to converge", 0, 0, "qz", "", "numkit:qz:noConverge");
         }
@@ -77,17 +78,17 @@ void qz(const Value &a, const Value &b, const Value &flag,
             auto V_out = createComplexMatrix(n, n, mr);
             keel::Array<keel::c64> evals(n, scratch.allocator());
             keel::linalg::lapack::qz_real_eigenvectors(
-                n, AA_out.doubleData(), n, BB_out.doubleData(), n, Z_out.doubleData(), n,
-                V_out.complexDataMut(), n, evals.data(), mr);
+                n, AA_out.data<keel::f64>(), n, BB_out.data<keel::f64>(), n, Z_out.data<keel::f64>(), n,
+                V_out.dataMut<keel::c64>(), n, evals.data(), mr);
             outs[4] = numkit::narrowDoubleToSingleIf(numkit::narrowComplexIfReal(V_out, mr), wantSingle, mr);
         }
         if (outs.size() >= 6u) {
             auto W_out = createComplexMatrix(n, n, mr);
             keel::discard(keel::linalg::qz_complex_left_eigenvectors(
-                AA_out.viewMatComplex(scratch),
-                BB_out.viewMatComplex(scratch),
-                Q_out.viewMatComplex(scratch),
-                keel::MutMatRef<keel::c64>({W_out.complexDataMut(), n * n}, n, n),
+                coerce::viewMatComplex(AA_out, scratch),
+                coerce::viewMatComplex(BB_out, scratch),
+                coerce::viewMatComplex(Q_out, scratch),
+                keel::MutMatRef<keel::c64>({W_out.dataMut<keel::c64>(), n * n}, n, n),
                 mr));
             outs[5] = numkit::narrowDoubleToSingleIf(numkit::narrowComplexIfReal(W_out, mr), wantSingle, mr);
         }
@@ -98,8 +99,8 @@ void qz(const Value &a, const Value &b, const Value &flag,
         return;
     }
 
-    auto Av = a.viewComplex(scratch);
-    auto Bv = b.viewComplex(scratch);
+    auto Av = coerce::viewComplex(a, scratch);
+    auto Bv = coerce::viewComplex(b, scratch);
 
     auto AA_out = createComplexMatrix(n, n, mr);
     auto BB_out = createComplexMatrix(n, n, mr);
@@ -109,10 +110,10 @@ void qz(const Value &a, const Value &b, const Value &flag,
     if (!keel::linalg::qz_complex(
             keel::MatRef<keel::c64>(Av, n, n),
             keel::MatRef<keel::c64>(Bv, n, n),
-            keel::MutMatRef<keel::c64>({AA_out.complexDataMut(), n * n}, n, n),
-            keel::MutMatRef<keel::c64>({BB_out.complexDataMut(), n * n}, n, n),
-            keel::MutMatRef<keel::c64>({Q_out.complexDataMut(), n * n}, n, n),
-            keel::MutMatRef<keel::c64>({Z_out.complexDataMut(), n * n}, n, n),
+            keel::MutMatRef<keel::c64>({AA_out.dataMut<keel::c64>(), n * n}, n, n),
+            keel::MutMatRef<keel::c64>({BB_out.dataMut<keel::c64>(), n * n}, n, n),
+            keel::MutMatRef<keel::c64>({Q_out.dataMut<keel::c64>(), n * n}, n, n),
+            keel::MutMatRef<keel::c64>({Z_out.dataMut<keel::c64>(), n * n}, n, n),
             mr).is_ok()) {
         throw Error("qz: QZ iteration failed to converge", 0, 0, "qz", "", "numkit:qz:noConverge");
     }
@@ -121,10 +122,10 @@ void qz(const Value &a, const Value &b, const Value &flag,
         auto V_out = createComplexMatrix(n, n, mr);
         keel::Array<keel::c64> evals(n, scratch.allocator());
         keel::discard(keel::linalg::qz_complex_eigenvectors(
-            keel::MatRef<keel::c64>({AA_out.complexData(), n * n}, n, n),
-            keel::MatRef<keel::c64>({BB_out.complexData(), n * n}, n, n),
-            keel::MatRef<keel::c64>({Z_out.complexData(), n * n}, n, n),
-            keel::MutMatRef<keel::c64>({V_out.complexDataMut(), n * n}, n, n),
+            keel::MatRef<keel::c64>({AA_out.data<keel::c64>(), n * n}, n, n),
+            keel::MatRef<keel::c64>({BB_out.data<keel::c64>(), n * n}, n, n),
+            keel::MatRef<keel::c64>({Z_out.data<keel::c64>(), n * n}, n, n),
+            keel::MutMatRef<keel::c64>({V_out.dataMut<keel::c64>(), n * n}, n, n),
             keel::MutArrayRef<keel::c64>(evals.data(), n),
             mr));
         outs[4] = numkit::narrowDoubleToSingleIf(numkit::narrowComplexIfReal(V_out, mr), wantSingle, mr);
@@ -132,10 +133,10 @@ void qz(const Value &a, const Value &b, const Value &flag,
     if (outs.size() >= 6u) {
         auto W_out = createComplexMatrix(n, n, mr);
         keel::discard(keel::linalg::qz_complex_left_eigenvectors(
-            keel::MatRef<keel::c64>({AA_out.complexData(), n * n}, n, n),
-            keel::MatRef<keel::c64>({BB_out.complexData(), n * n}, n, n),
-            keel::MatRef<keel::c64>({Q_out.complexData(), n * n}, n, n),
-            keel::MutMatRef<keel::c64>({W_out.complexDataMut(), n * n}, n, n),
+            keel::MatRef<keel::c64>({AA_out.data<keel::c64>(), n * n}, n, n),
+            keel::MatRef<keel::c64>({BB_out.data<keel::c64>(), n * n}, n, n),
+            keel::MatRef<keel::c64>({Q_out.data<keel::c64>(), n * n}, n, n),
+            keel::MutMatRef<keel::c64>({W_out.dataMut<keel::c64>(), n * n}, n, n),
             mr));
         outs[5] = numkit::narrowDoubleToSingleIf(numkit::narrowComplexIfReal(W_out, mr), wantSingle, mr);
     }

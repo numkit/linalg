@@ -88,13 +88,13 @@ inline void packSquareMatrixSequence(const Value &a0, const Value &a1,
         cpxPacked.resize(countOut * nn);
         if (nn > 0u) {
             for (keel::usize i = 0u; i < countOut; ++i)
-                getMat(i).copyAsComplex({cpxPacked.data() + i * nn, nn});
+                numkit::coerce::copyAsComplex(getMat(i), {cpxPacked.data() + i * nn, nn});
         }
     } else {
         realPacked.resize(countOut * nn);
         if (nn > 0u) {
             for (keel::usize i = 0u; i < countOut; ++i)
-                getMat(i).copyAsDouble({realPacked.data() + i * nn, nn});
+                numkit::coerce::copyAsDouble(getMat(i), {realPacked.data() + i * nn, nn});
         }
     }
 }

@@ -107,7 +107,7 @@ lu_decompose_impl(const Value &A, keel::i32 permMode, keel::Allocator *mr)
 
     if (permMode == 1) {
         Value pVec = Value::matrixUninit(1u, m, ValueType::DOUBLE, mr);
-        keel::f64 *pd = pVec.doubleDataMut();
+        keel::f64 *pd = pVec.dataMut<keel::f64>();
         for (keel::usize i = 0u; i < m; ++i) {
             pd[i] = keel::as<keel::f64>(perm[i] + 1u);
         }

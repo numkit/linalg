@@ -17,6 +17,7 @@
 #include <numkit/value/object.hpp>
 #include <numkit/value/value.hpp>
 #include <numkit/value/value_factory.hpp>
+#include <numkit/value/coercions.hpp>
 
 namespace numkit::linalg::detail {
 
@@ -91,7 +92,7 @@ Value solveRawValue(const DecompositionPayload &p, bool effectiveConjTrans,
 
     if (!f.is_complex && !b.isComplex()) {
         keel::Array<keel::f64> bBuf(opRows * nrhs, scratch.allocator());
-        b.copyAsDouble(bBuf.as_mut_ref());
+        numkit::coerce::copyAsDouble(b, bBuf.as_mut_ref());
         keel::Array<keel::f64> xBuf(opCols * nrhs, scratch.allocator());
         keel::linalg::solve_decomp_factors<keel::f64>(
             f, effectiveConjTrans, bBuf.data(), nrhs, xBuf.data(), scratch.allocator());
@@ -100,16 +101,16 @@ Value solveRawValue(const DecompositionPayload &p, bool effectiveConjTrans,
             return fromBuffer(Dims(opCols, nrhs), xBuf.as_ref(), ValueType::COMPLEX, mr);
         if (wantSingle) {
             Value out = Value::matrixUninit(opCols, nrhs, ValueType::SINGLE, mr);
-            keel::vmath::convert<keel::f64, keel::f32>(xBuf.data(), out.singleDataMut(), opCols * nrhs);
+            keel::vmath::convert<keel::f64, keel::f32>(xBuf.data(), out.dataMut<keel::f32>(), opCols * nrhs);
             return out;
         }
         Value out = Value::matrixUninit(opCols, nrhs, ValueType::DOUBLE, mr);
-        keel::copy_n(xBuf.data(), opCols * nrhs, out.doubleDataMut());
+        keel::copy_n(xBuf.data(), opCols * nrhs, out.dataMut<keel::f64>());
         return out;
     }
 
     if (!f.is_complex && b.isComplex()) {
-        const auto bv = b.viewComplex(scratch);
+        const auto bv = numkit::coerce::viewComplex(b, scratch);
         keel::Array<keel::f64> bre(opRows * nrhs, scratch.allocator());
         keel::Array<keel::f64> bim(opRows * nrhs, scratch.allocator());
         keel::vmath::unpack_complex(bv.data(), bre.data(), bim.data(), opRows * nrhs);
@@ -121,15 +122,15 @@ Value solveRawValue(const DecompositionPayload &p, bool effectiveConjTrans,
             f, effectiveConjTrans, bim.data(), nrhs, xim.data(), scratch.allocator());
 
         Value out = createComplexMatrixUninit(opCols, nrhs, mr);
-        keel::vmath::pack_complex(xre.data(), xim.data(), out.complexDataMut(), opCols * nrhs);
+        keel::vmath::pack_complex(xre.data(), xim.data(), out.dataMut<keel::c64>(), opCols * nrhs);
         return out;
     }
 
     keel::Array<keel::c64> bBuf(opRows * nrhs, scratch.allocator());
-    b.copyAsComplex(bBuf.as_mut_ref());
+    numkit::coerce::copyAsComplex(b, bBuf.as_mut_ref());
     Value out = createComplexMatrixUninit(opCols, nrhs, mr);
     keel::linalg::solve_decomp_factors<keel::c64>(
-        f, effectiveConjTrans, bBuf.data(), nrhs, out.complexDataMut(), scratch.allocator());
+        f, effectiveConjTrans, bBuf.data(), nrhs, out.dataMut<keel::c64>(), scratch.allocator());
     return out;
 }
 
@@ -141,17 +142,17 @@ void applyInverseScaleInPlace(Value &x, keel::c64 alpha, bool alphaIsComplex, bo
     if (n == 0u)
         return;
     if (x.isComplex()) {
-        keel::for_each(x.complexDataMut(), n, [alpha](keel::c64 &v) { v = v / alpha; });
+        keel::for_each(x.dataMut<keel::c64>(), n, [alpha](keel::c64 &v) { v = v / alpha; });
         return;
     }
     const keel::f64 a = alpha.real();
     if (wantSingle && x.type() == ValueType::SINGLE) {
-        keel::for_each(x.singleDataMut(), n, [a](keel::f32 &v) {
+        keel::for_each(x.dataMut<keel::f32>(), n, [a](keel::f32 &v) {
             v = keel::as<keel::f32>(keel::as<keel::f64>(v) / a);
         });
         return;
     }
-    keel::for_each(x.doubleDataMut(), n, [a](keel::f64 &v) { v /= a; });
+    keel::for_each(x.dataMut<keel::f64>(), n, [a](keel::f64 &v) { v /= a; });
 }
 
 Value conjTransposeMatrix(const Value &m, keel::Allocator *mr)
@@ -163,7 +164,7 @@ Value conjTransposeMatrix(const Value &m, keel::Allocator *mr)
         if (r > 0u && c > 0u) {
             keel::ArenaTemp scratch = keel::get_scratch(mr);
             keel::linalg::blas::transpose_complex_2d<keel::c64>(
-                m.viewComplex(scratch).data(), out.complexDataMut(), r, c, true);
+                numkit::coerce::viewComplex(m, scratch).data(), out.dataMut<keel::c64>(), r, c, true);
         }
         return out;
     }
@@ -171,7 +172,7 @@ Value conjTransposeMatrix(const Value &m, keel::Allocator *mr)
         Value out = Value::matrixUninit(c, r, ValueType::SINGLE, mr);
         if (r > 0u && c > 0u) {
             keel::linalg::blas::transpose_bytes_2d(
-                m.singleData(), out.singleDataMut(), r, c, sizeof(keel::f32));
+                m.data<keel::f32>(), out.dataMut<keel::f32>(), r, c, sizeof(keel::f32));
         }
         return out;
     }
@@ -179,7 +180,7 @@ Value conjTransposeMatrix(const Value &m, keel::Allocator *mr)
     if (r > 0u && c > 0u) {
         keel::ArenaTemp scratch = keel::get_scratch(mr);
         keel::linalg::blas::transpose_bytes_2d(
-            m.viewDouble(scratch).data(), out.doubleDataMut(), r, c, sizeof(keel::f64));
+            numkit::coerce::viewDouble(m, scratch).data(), out.dataMut<keel::f64>(), r, c, sizeof(keel::f64));
     }
     return out;
 }

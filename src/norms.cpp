@@ -16,6 +16,7 @@
 #include <numkit/value/argcheck.hpp>
 #include <numkit/value/error.hpp>
 #include <numkit/value/value.hpp>
+#include <numkit/value/coercions.hpp>
 
 namespace numkit::linalg {
 
@@ -31,8 +32,8 @@ Value norm_value(const Value &x, keel::f64 p, keel::Allocator *mr)
     keel::ArenaTemp scratch = keel::get_scratch(mr);
     if (x.dims().isVector()) {
         const keel::f64 res = x.isComplex()
-            ? keel::linalg::vector_p_norm(x.viewComplex(scratch), p)
-            : keel::linalg::vector_p_norm(x.viewDouble(scratch), p);
+            ? keel::linalg::vector_p_norm(coerce::viewComplex(x, scratch), p)
+            : keel::linalg::vector_p_norm(coerce::viewDouble(x, scratch), p);
         return numkit::narrowDoubleToSingleIf(Value::scalar(res, mr), wantSingle, mr);
     }
 
@@ -44,13 +45,13 @@ Value norm_value(const Value &x, keel::f64 p, keel::Allocator *mr)
         auto sv = detail::svd_values(x, mr);
         if (sv.numel() == 0)
             return numkit::narrowDoubleToSingleIf(Value::scalar(0.0, mr), wantSingle, mr);
-        const keel::f64 s0 = sv.viewDouble(scratch)[0];
+        const keel::f64 s0 = coerce::viewDouble(sv, scratch)[0];
         return numkit::narrowDoubleToSingleIf(Value::scalar(s0, mr), wantSingle, mr);
     }
     if (p == 1.0) {
         const keel::f64 mx = x.isComplex()
-            ? keel::linalg::matrix_norm_1(x.viewMatComplex(scratch))
-            : keel::linalg::matrix_norm_1(x.viewMatDouble(scratch));
+            ? keel::linalg::matrix_norm_1(coerce::viewMatComplex(x, scratch))
+            : keel::linalg::matrix_norm_1(coerce::viewMatDouble(x, scratch));
         return numkit::narrowDoubleToSingleIf(Value::scalar(mx, mr), wantSingle, mr);
     }
     throw Error("norm: matrix p-norms only support 1, 2, inf, 'fro'",
@@ -67,16 +68,16 @@ Value norm_inf(const Value &x, keel::Allocator *mr)
     if (x.dims().isVector()) {
         const keel::f64 inf = keel::Limits<keel::f64>::infinity();
         const keel::f64 mx = x.isComplex()
-            ? keel::linalg::vector_p_norm(x.viewComplex(scratch), inf)
-            : keel::linalg::vector_p_norm(x.viewDouble(scratch), inf);
+            ? keel::linalg::vector_p_norm(coerce::viewComplex(x, scratch), inf)
+            : keel::linalg::vector_p_norm(coerce::viewDouble(x, scratch), inf);
         return numkit::narrowDoubleToSingleIf(Value::scalar(mx, mr), wantSingle, mr);
     }
     if (x.dims().ndim() != 2)
         throw Error("norm: input must be vector or 2D matrix",
                     0, 0, "norm", "", "numkit:norm:badShape");
     const keel::f64 mx = x.isComplex()
-        ? keel::linalg::matrix_norm_inf(x.viewMatComplex(scratch))
-        : keel::linalg::matrix_norm_inf(x.viewMatDouble(scratch));
+        ? keel::linalg::matrix_norm_inf(coerce::viewMatComplex(x, scratch))
+        : keel::linalg::matrix_norm_inf(coerce::viewMatDouble(x, scratch));
     return numkit::narrowDoubleToSingleIf(Value::scalar(mx, mr), wantSingle, mr);
 }
 
@@ -89,8 +90,8 @@ Value norm_fro(const Value &x, keel::Allocator *mr)
         return numkit::narrowDoubleToSingleIf(Value::scalar(0.0, mr), wantSingle, mr);
     keel::ArenaTemp scratch = keel::get_scratch(mr);
     const keel::f64 res = x.isComplex()
-        ? keel::linalg::matrix_norm_fro(keel::MatRef<keel::c64>(x.viewComplex(scratch), n, 1u))
-        : keel::linalg::matrix_norm_fro(keel::MatRef<keel::f64>(x.viewDouble(scratch), n, 1u));
+        ? keel::linalg::matrix_norm_fro(keel::MatRef<keel::c64>(coerce::viewComplex(x, scratch), n, 1u))
+        : keel::linalg::matrix_norm_fro(keel::MatRef<keel::f64>(coerce::viewDouble(x, scratch), n, 1u));
     return numkit::narrowDoubleToSingleIf(Value::scalar(res, mr), wantSingle, mr);
 }
 
@@ -124,12 +125,12 @@ Value vecnorm_impl(const Value &A, keel::f64 p, keel::i32 dim, keel::Allocator *
         if (A.numel() == 0u)
             return Value::forDims(dims, rtype, mr);
         Value out = Value::forDims(dims, ValueType::DOUBLE, mr);
-        keel::MutArrayRef<keel::f64> outRef(out.doubleDataMut(), A.numel());
+        keel::MutArrayRef<keel::f64> outRef(out.dataMut<keel::f64>(), A.numel());
         if (A.isComplex()) {
-            const keel::ArrayRef<keel::c64> av = A.viewComplex(scratch);
+            const keel::ArrayRef<keel::c64> av = coerce::viewComplex(A, scratch);
             keel::linalg::vecnorm_2d(keel::MatRef<keel::c64>(av, 1u, A.numel()), p, 0u, outRef);
         } else {
-            const keel::ArrayRef<keel::f64> av = A.viewDouble(scratch);
+            const keel::ArrayRef<keel::f64> av = coerce::viewDouble(A, scratch);
             keel::linalg::vecnorm_2d(keel::MatRef<keel::f64>(av, 1u, A.numel()), p, 0u, outRef);
         }
         return numkit::narrowDoubleToSingleIf(out, wantSingle, mr);
@@ -156,16 +157,16 @@ Value vecnorm_impl(const Value &A, keel::f64 p, keel::i32 dim, keel::Allocator *
     keel::Array<keel::usize> tIdx(trail, scratch.allocator());
     keel::iota(tIdx.as_mut_ref(), keel::usize{0});
     const keel::usize pageIn = lead * len;
-    keel::f64 *op = out.doubleDataMut();
+    keel::f64 *op = out.dataMut<keel::f64>();
     if (A.isComplex()) {
-        const keel::c64 *ap = A.viewComplex(scratch).data();
+        const keel::c64 *ap = coerce::viewComplex(A, scratch).data();
         keel::for_each(tIdx.as_ref(), [&](keel::usize t) {
             keel::linalg::vecnorm_2d(
                 keel::MatRef<keel::c64>({ap + t * pageIn, pageIn}, lead, len),
                 p, 1u, keel::MutArrayRef<keel::f64>(op + t * lead, lead));
         });
     } else {
-        const keel::f64 *ap = A.viewDouble(scratch).data();
+        const keel::f64 *ap = coerce::viewDouble(A, scratch).data();
         keel::for_each(tIdx.as_ref(), [&](keel::usize t) {
             keel::linalg::vecnorm_2d(
                 keel::MatRef<keel::f64>({ap + t * pageIn, pageIn}, lead, len),

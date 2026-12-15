@@ -22,6 +22,7 @@
 #include <numkit/value/value.hpp>
 #include <numkit/value/tensor_ops.hpp>
 #include <numkit/value/value_factory.hpp>
+#include <numkit/value/coercions.hpp>
 
 namespace numkit::linalg {
 
@@ -66,10 +67,10 @@ keel::Tuple<Value, Value> eigs_from_VD(const Value &V, const Value &D, keel::usi
     auto Vk = createComplexMatrix(n, k, mr);
     auto Dk = createComplexMatrix(k, k, mr);
     keel::linalg::select_eigs_pairs(
-        V.viewMatComplex(scratch), diagD.viewComplex(scratch),
+        coerce::viewMatComplex(V, scratch), coerce::viewComplex(diagD, scratch),
         k, mode, shift,
-        keel::MutMatRef<keel::c64>({Vk.complexDataMut(), n * k}, n, k),
-        keel::MutMatRef<keel::c64>({Dk.complexDataMut(), k * k}, k, k),
+        keel::MutMatRef<keel::c64>({Vk.dataMut<keel::c64>(), n * k}, n, k),
+        keel::MutMatRef<keel::c64>({Dk.dataMut<keel::c64>(), k * k}, k, k),
         scratch.allocator());
 
     return {numkit::narrowDoubleToSingleIf(numkit::narrowComplexIfReal(Vk, mr), wantSingle, mr),
@@ -102,8 +103,8 @@ Value eigs_values_impl(const Value &A, keel::usize k, const Value &sigma, keel::
     keel::ArenaTemp scratch = keel::get_scratch(mr);
     Value out = createComplexMatrix(k, 1, mr);
     keel::linalg::select_eigs_values(
-        ev.viewComplex(scratch), k, mode, shift,
-        keel::MutArrayRef<keel::c64>(out.complexDataMut(), k),
+        coerce::viewComplex(ev, scratch), k, mode, shift,
+        keel::MutArrayRef<keel::c64>(out.dataMut<keel::c64>(), k),
         scratch.allocator());
 
     return numkit::narrowDoubleToSingleIf(numkit::narrowComplexIfReal(out, mr), wantSingle, mr);
@@ -281,7 +282,7 @@ void svds(const Value &a, const Value &k_val, const Value &sigma, const Value &o
         Value sv = detail::svd_values(Aw, mr);
         const keel::usize offset = wantSmallest ? (min_mn - k) : 0u;
         Value out = Value::matrix(k, 1, ValueType::DOUBLE, mr);
-        keel::copy(sv.doubleData() + offset, sv.doubleData() + offset + k, out.doubleDataMut());
+        keel::copy(sv.data<keel::f64>() + offset, sv.data<keel::f64>() + offset + k, out.dataMut<keel::f64>());
         if (!outs.empty()) outs[0] = numkit::narrowDoubleToSingleIf(out, wantSingle, mr);
         return;
     }
@@ -302,7 +303,7 @@ void svds(const Value &a, const Value &k_val, const Value &sigma, const Value &o
     keel::ArenaTemp scratch = keel::get_scratch(mr);
     const Value sDiag = diagCol(S, scratch.allocator());
     Value Uk = sliceCols(U, offset, k, mr);
-    Value Sk = fromDiag(keel::ArrayRef<keel::f64>(sDiag.doubleData() + offset, k),
+    Value Sk = fromDiag(keel::ArrayRef<keel::f64>(sDiag.data<keel::f64>() + offset, k),
                                k, k, ValueType::DOUBLE, mr);
     Value Vk = sliceCols(V, offset, k, mr);
 

@@ -16,6 +16,7 @@
 #include <numkit/value/value.hpp>
 #include <numkit/value/tensor_ops.hpp>
 #include <numkit/value/value_factory.hpp>
+#include <numkit/value/coercions.hpp>
 
 namespace numkit::linalg {
 
@@ -34,23 +35,23 @@ Value pinv_impl(const Value &a, keel::f64 tol, keel::Allocator *mr)
     keel::ArenaTemp scratch = keel::get_scratch(mr);
     keel::Array<keel::f64> sigma(k, 0.0, scratch.allocator());
     const keel::f64 sigma_max = S.isComplex()
-        ? keel::linalg::extract_sv_diag(S.viewMatComplex(scratch), sigma.as_mut_ref())
-        : keel::linalg::extract_sv_diag(S.viewMatDouble(scratch), sigma.as_mut_ref());
+        ? keel::linalg::extract_sv_diag(coerce::viewMatComplex(S, scratch), sigma.as_mut_ref())
+        : keel::linalg::extract_sv_diag(coerce::viewMatDouble(S, scratch), sigma.as_mut_ref());
     const keel::f64 cutoff = (tol < 0.0) ? detail::defaultRankTol(m, n, sigma_max, wantSingle) : tol;
 
     if (Aw.isComplex() || U.isComplex() || V.isComplex()) {
         auto out = createComplexMatrix(n, m, mr);
         keel::discard(keel::linalg::pinv_from_svd(
-            U.viewMatComplex(scratch), sigma.as_ref(), V.viewMatComplex(scratch),
-            cutoff, {{out.complexDataMut(), n * m}, n, m}, scratch.allocator()));
+            coerce::viewMatComplex(U, scratch), sigma.as_ref(), coerce::viewMatComplex(V, scratch),
+            cutoff, {{out.dataMut<keel::c64>(), n * m}, n, m}, scratch.allocator()));
         return numkit::narrowDoubleToSingleIf(numkit::narrowComplexIfReal(out, mr), wantSingle, mr);
     }
 
     auto out = Value::matrix(n, m, ValueType::DOUBLE, mr);
     keel::discard(keel::linalg::pinv_from_svd(
-        {{U.doubleData(), m * m}, m, m}, sigma.as_ref(),
-        {{V.doubleData(), n * n}, n, n}, cutoff,
-        {{out.doubleDataMut(), n * m}, n, m}, scratch.allocator()));
+        {{U.data<keel::f64>(), m * m}, m, m}, sigma.as_ref(),
+        {{V.data<keel::f64>(), n * n}, n, n}, cutoff,
+        {{out.dataMut<keel::f64>(), n * m}, n, m}, scratch.allocator()));
     return numkit::narrowDoubleToSingleIf(out, wantSingle, mr);
 }
 
@@ -75,11 +76,11 @@ Value orth(const Value &a, const Value &tol, keel::Allocator *mr)
     const keel::usize n = keel::as<keel::usize>(Aw.dims().dim(1));
     const keel::usize k = keel::min(m, n);
 
-    const keel::f64 sigma_max = (k > 0) ? S.doubleData()[0] : 0.0;
+    const keel::f64 sigma_max = (k > 0) ? S.data<keel::f64>()[0] : 0.0;
     const keel::f64 cutoff = (tolVal < 0.0) ? detail::defaultRankTol(m, n, sigma_max, wantSingle) : tolVal;
 
     keel::ArenaTemp scratch = keel::get_scratch(mr);
-    const keel::usize r = keel::linalg::count_sv_above(S.viewMatDouble(scratch), cutoff);
+    const keel::usize r = keel::linalg::count_sv_above(coerce::viewMatDouble(S, scratch), cutoff);
     return numkit::narrowDoubleToSingleIf(sliceCols(U, 0u, r, mr), wantSingle, mr);
 }
 
@@ -107,22 +108,22 @@ Value null(const Value &a, const Value &tol, keel::Allocator *mr)
         keel::ArenaTemp scratch = keel::get_scratch(mr);
         keel::Array<keel::usize> pivCols(r, scratch.allocator());
         if (r > 0u) {
-            keel::transform(jb.viewDouble(scratch),
+            keel::transform(coerce::viewDouble(jb, scratch),
                             [](keel::f64 v) noexcept { return keel::as<keel::usize>(v) - 1u; },
                             pivCols.as_mut_ref());
         }
         if (R.isComplex()) {
             Value Z = createComplexMatrix(n, nFree, mr);
             keel::discard(keel::linalg::null_rational_from_rref(
-                R.viewMatComplex(scratch), pivCols.as_ref(),
-                keel::MutMatRef<keel::c64>({Z.complexDataMut(), n * nFree}, n, nFree),
+                coerce::viewMatComplex(R, scratch), pivCols.as_ref(),
+                keel::MutMatRef<keel::c64>({Z.dataMut<keel::c64>(), n * nFree}, n, nFree),
                 scratch.allocator()));
             return numkit::narrowDoubleToSingleIf(numkit::narrowComplexIfReal(Z, mr), wantSingle, mr);
         }
         Value Z = Value::matrix(n, nFree, ValueType::DOUBLE, mr);
         keel::discard(keel::linalg::null_rational_from_rref(
-            R.viewMatDouble(scratch), pivCols.as_ref(),
-            keel::MutMatRef<keel::f64>({Z.doubleDataMut(), n * nFree}, n, nFree),
+            coerce::viewMatDouble(R, scratch), pivCols.as_ref(),
+            keel::MutMatRef<keel::f64>({Z.dataMut<keel::f64>(), n * nFree}, n, nFree),
             scratch.allocator()));
         return numkit::narrowDoubleToSingleIf(Z, wantSingle, mr);
     }
@@ -135,11 +136,11 @@ Value null(const Value &a, const Value &tol, keel::Allocator *mr)
     const keel::usize n = keel::as<keel::usize>(Aw.dims().dim(1));
     const keel::usize k = keel::min(m, n);
 
-    const keel::f64 sigma_max = (k > 0) ? S.doubleData()[0] : 0.0;
+    const keel::f64 sigma_max = (k > 0) ? S.data<keel::f64>()[0] : 0.0;
     const keel::f64 cutoff = (tolVal < 0.0) ? detail::defaultRankTol(m, n, sigma_max, wantSingle) : tolVal;
 
     keel::ArenaTemp scratch = keel::get_scratch(mr);
-    const keel::usize r = keel::linalg::count_sv_above(S.viewMatDouble(scratch), cutoff);
+    const keel::usize r = keel::linalg::count_sv_above(coerce::viewMatDouble(S, scratch), cutoff);
     return numkit::narrowDoubleToSingleIf(sliceCols(V, r, n - r, mr), wantSingle, mr);
 }
 
@@ -162,9 +163,9 @@ Value subspace(const Value &a, const Value &b, keel::Allocator *mr)
     keel::ArenaTemp scratch = keel::get_scratch(mr);
     const keel::Result<keel::f64> angle = (Qa.isComplex() || Qb.isComplex())
         ? keel::linalg::subspace_angle(
-              Qa.viewMatComplex(scratch), Qb.viewMatComplex(scratch), scratch.allocator())
+              coerce::viewMatComplex(Qa, scratch), coerce::viewMatComplex(Qb, scratch), scratch.allocator())
         : keel::linalg::subspace_angle(
-              Qa.viewMatDouble(scratch), Qb.viewMatDouble(scratch), scratch.allocator());
+              coerce::viewMatDouble(Qa, scratch), coerce::viewMatDouble(Qb, scratch), scratch.allocator());
     if (!angle.is_ok())
         throw Error("subspace: failed to compute subspace angle",
                     0, 0, "subspace", "", "numkit:subspace:failed");

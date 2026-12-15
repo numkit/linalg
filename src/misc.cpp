@@ -17,6 +17,7 @@
 #include <numkit/value/value.hpp>
 #include <numkit/value/error.hpp>
 #include <numkit/value/value_factory.hpp>
+#include <numkit/value/coercions.hpp>
 
 
 namespace numkit::linalg {
@@ -58,11 +59,11 @@ void rref(const Value &a, const Value &tol, keel::MutArrayRef<Value> outs, keel:
 
     if (Aw.isComplex()) {
         Value R = createComplexMatrix(M, N, mr);
-        keel::copy(Aw.complexData(), Aw.complexData() + M * N, R.complexDataMut());
+        keel::copy(Aw.data<keel::c64>(), Aw.data<keel::c64>() + M * N, R.dataMut<keel::c64>());
         const keel::f64 cutoff = have_tol ? tol_user
-            : (wantSingle ? single_rref_default_tol(R.complexData(), M, N) : -1.0);
+            : (wantSingle ? single_rref_default_tol(R.data<keel::c64>(), M, N) : -1.0);
         const keel::usize rankVal = keel::linalg::rref(
-            keel::MutMatRef<keel::c64>({R.complexDataMut(), M * N}, M, N),
+            keel::MutMatRef<keel::c64>({R.dataMut<keel::c64>(), M * N}, M, N),
             cutoff,
             keel::MutArrayRef<keel::usize>(piv_cols.data(), piv_cols.size())).value_or(0);
         R = numkit::narrowComplexIfReal(R, mr);
@@ -77,11 +78,11 @@ void rref(const Value &a, const Value &tol, keel::MutArrayRef<Value> outs, keel:
     }
 
     Value R = Value::matrix(M, N, ValueType::DOUBLE, mr);
-    keel::copy(Aw.doubleData(), Aw.doubleData() + M * N, R.doubleDataMut());
+    keel::copy(Aw.data<keel::f64>(), Aw.data<keel::f64>() + M * N, R.dataMut<keel::f64>());
     const keel::f64 cutoff = have_tol ? tol_user
-        : (wantSingle ? single_rref_default_tol(R.doubleData(), M, N) : -1.0);
+        : (wantSingle ? single_rref_default_tol(R.data<keel::f64>(), M, N) : -1.0);
     const keel::usize rankVal = keel::linalg::rref(
-        keel::MutMatRef<keel::f64>({R.doubleDataMut(), M * N}, M, N),
+        keel::MutMatRef<keel::f64>({R.dataMut<keel::f64>(), M * N}, M, N),
         cutoff,
         keel::MutArrayRef<keel::usize>(piv_cols.data(), piv_cols.size())).value_or(0);
 
@@ -105,15 +106,15 @@ void planerot(const Value &x, keel::MutArrayRef<Value> outs, keel::Allocator *mr
 
     const bool wantSingle = (x.type() == ValueType::SINGLE);
     keel::ArenaTemp scratch = keel::get_scratch(mr);
-    const auto xyv = x.viewDouble(scratch);
+    const auto xyv = coerce::viewDouble(x, scratch);
 
     Value G = Value::matrix(2, 2, ValueType::DOUBLE, mr);
     const bool needY = outs.size() >= 2u;
     Value yo = needY ? Value::matrix(2, 1, ValueType::DOUBLE, mr) : Value();
     keel::discard(keel::linalg::planerot(
         xyv,
-        keel::MutMatRef<keel::f64>({G.doubleDataMut(), 4u}, 2u, 2u),
-        needY ? keel::MutArrayRef<keel::f64>(yo.doubleDataMut(), 2u) : keel::MutArrayRef<keel::f64>{}));
+        keel::MutMatRef<keel::f64>({G.dataMut<keel::f64>(), 4u}, 2u, 2u),
+        needY ? keel::MutArrayRef<keel::f64>(yo.dataMut<keel::f64>(), 2u) : keel::MutArrayRef<keel::f64>{}));
     if (!outs.empty()) outs[0] = numkit::narrowDoubleToSingleIf(G, wantSingle, mr);
     if (needY) outs[1] = numkit::narrowDoubleToSingleIf(yo, wantSingle, mr);
 }

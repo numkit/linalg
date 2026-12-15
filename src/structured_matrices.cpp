@@ -146,7 +146,7 @@ Value tril(const Value &x, const Value &k, keel::Allocator *mr)
     const keel::i32 kVal = (!k.isUnset() && !k.isEmpty())
         ? argcheck::expectedInteger(argcheck::expectedReal(k, 2, "k", "tril"), 2, "k", "tril")
         : 0;
-    return numkit::narrowComplex(tril(x, kVal, mr), mr);
+    return numkit::coerce::narrowComplex(tril(x, kVal, mr), mr);
 }
 
 Value triu(const Value &x, keel::i32 k, keel::Allocator *mr)
@@ -159,7 +159,7 @@ Value triu(const Value &x, const Value &k, keel::Allocator *mr)
     const keel::i32 kVal = (!k.isUnset() && !k.isEmpty())
         ? argcheck::expectedInteger(argcheck::expectedReal(k, 2, "k", "triu"), 2, "k", "triu")
         : 0;
-    return numkit::narrowComplex(triu(x, kVal, mr), mr);
+    return numkit::coerce::narrowComplex(triu(x, kVal, mr), mr);
 }
 
 // ── diag / blkdiag ───────────────────────────────────────────────────────────
@@ -208,7 +208,7 @@ Value diag(const Value &x, const Value &k, keel::Allocator *mr)
             argcheck::expectedReal(k, 2, "k", "diag"), 2, "k", "diag");
         kVal = keel::as<keel::i32>(kv);
     }
-    return numkit::narrowComplex(diag(x, kVal, mr), mr);
+    return numkit::coerce::narrowComplex(diag(x, kVal, mr), mr);
 }
 
 Value blkdiag(keel::ArrayRef<Value> matrices, keel::Allocator *mr)
@@ -303,7 +303,7 @@ Value magic(keel::usize n, keel::Allocator *mr)
 {
     if (n == 0u) return Value::matrix(0u, 0u, ValueType::DOUBLE, mr);
     auto m = Value::matrixUninit(n, n, ValueType::DOUBLE, mr);
-    keel::linalg::magic_square(mutMatView<keel::f64>(m.doubleDataMut(), n, n), mr);
+    keel::linalg::magic_square(mutMatView<keel::f64>(m.dataMut<keel::f64>(), n, n), mr);
     return m;
 }
 
@@ -316,7 +316,7 @@ Value hilb(keel::usize n, keel::Allocator *mr)
 {
     if (n == 0u) return Value::matrix(0u, 0u, ValueType::DOUBLE, mr);
     auto m = Value::matrixUninit(n, n, ValueType::DOUBLE, mr);
-    keel::linalg::hilbert(mutMatView<keel::f64>(m.doubleDataMut(), n, n));
+    keel::linalg::hilbert(mutMatView<keel::f64>(m.dataMut<keel::f64>(), n, n));
     return m;
 }
 
@@ -329,7 +329,7 @@ Value invhilb(keel::usize n, keel::Allocator *mr)
 {
     if (n == 0u) return Value::matrix(0u, 0u, ValueType::DOUBLE, mr);
     auto m = Value::matrixUninit(n, n, ValueType::DOUBLE, mr);
-    keel::linalg::inv_hilbert(mutMatView<keel::f64>(m.doubleDataMut(), n, n));
+    keel::linalg::inv_hilbert(mutMatView<keel::f64>(m.dataMut<keel::f64>(), n, n));
     return m;
 }
 
@@ -342,7 +342,7 @@ Value pascal(keel::usize n, keel::Allocator *mr)
 {
     if (n == 0u) return Value::matrix(0u, 0u, ValueType::DOUBLE, mr);
     auto m = Value::matrixUninit(n, n, ValueType::DOUBLE, mr);
-    keel::linalg::pascal_symmetric(mutMatView<keel::f64>(m.doubleDataMut(), n, n));
+    keel::linalg::pascal_symmetric(mutMatView<keel::f64>(m.dataMut<keel::f64>(), n, n));
     return m;
 }
 
@@ -370,13 +370,13 @@ Value pascal(const Value &n, const Value &kOrClass, const Value &classname, keel
         return applyFloatClassname(pascal(nv, mr), *clsPtr, "pascal", mr);
 
     auto L = Value::matrix(nv, nv, ValueType::DOUBLE, mr);
-    fillPascalK1ColRec(0u, nv, L.doubleDataMut());
+    fillPascalK1ColRec(0u, nv, L.dataMut<keel::f64>());
     if (kVal == 1)
         return applyFloatClassname(keel::move(L), *clsPtr, "pascal", mr);
 
     auto P = Value::matrixUninit(nv, nv, ValueType::DOUBLE, mr);
-    const keel::f64 *lp = L.doubleData();
-    keel::f64 *pp = P.doubleDataMut();
+    const keel::f64 *lp = L.data<keel::f64>();
+    keel::f64 *pp = P.dataMut<keel::f64>();
     const keel::f64 sign = (nv % 2u == 0u) ? -1.0 : 1.0;
     keel::ArenaTemp scratch = keel::get_scratch(mr);
     keel::Array<keel::usize> idx(nv * nv, scratch.allocator());
@@ -393,7 +393,7 @@ Value wilkinson(keel::usize n, keel::Allocator *mr)
 {
     if (n == 0u) return Value::matrix(0u, 0u, ValueType::DOUBLE, mr);
     auto m = Value::matrixUninit(n, n, ValueType::DOUBLE, mr);
-    keel::linalg::wilkinson(mutMatView<keel::f64>(m.doubleDataMut(), n, n));
+    keel::linalg::wilkinson(mutMatView<keel::f64>(m.dataMut<keel::f64>(), n, n));
     return m;
 }
 
@@ -407,7 +407,7 @@ Value hadamard(keel::usize n, keel::Allocator *mr)
     if (n == 0u) return Value::matrix(0u, 0u, ValueType::DOUBLE, mr);
     auto m = Value::matrixUninit(n, n, ValueType::DOUBLE, mr);
     const keel::Error err = keel::linalg::hadamard(
-        mutMatView<keel::f64>(m.doubleDataMut(), n, n));
+        mutMatView<keel::f64>(m.dataMut<keel::f64>(), n, n));
     if (!err.is_ok())
         throw Error("hadamard: n, n/12, or n/20 must be a power of 2",
                     0, 0, "hadamard", "", "numkit:hadamard:badN");
@@ -435,7 +435,7 @@ Value hadamard(const Value &n, const Value &classname, keel::Allocator *mr)
 Value rosser(keel::Allocator *mr)
 {
     auto m = Value::matrixUninit(8u, 8u, ValueType::DOUBLE, mr);
-    keel::linalg::rosser(mutMatView<keel::f64>(m.doubleDataMut(), 8u, 8u));
+    keel::linalg::rosser(mutMatView<keel::f64>(m.dataMut<keel::f64>(), 8u, 8u));
     return m;
 }
 
@@ -462,25 +462,25 @@ Value toeplitz(const Value &cV, const Value &rV, keel::Allocator *mr)
     const bool preserveExactType = !anyCplx && !anySingle && (single1 || rV.type() == cV.type()) &&
         (isIntegerType(cV.type()) || cV.isLogical() || cV.isChar());
     if (anyCplx) {
-        auto c = cV.viewComplex(scratch);
+        auto c = coerce::viewComplex(cV, scratch);
         keel::ArrayRef<keel::c64> r{};
-        if (!single1) r = rV.viewComplex(scratch);
+        if (!single1) r = coerce::viewComplex(rV, scratch);
         auto out = Value::matrixUninit(m, n, ValueType::COMPLEX, mr);
         keel::linalg::toeplitz_complex(
-            c, r, single1, mutMatView<keel::c64>(out.complexDataMut(), m, n));
+            c, r, single1, mutMatView<keel::c64>(out.dataMut<keel::c64>(), m, n));
         return anySingle ? numkit::narrowDoubleToSingle(out, mr) : out;
     }
 
-    const keel::ArrayRef<keel::f64> c = cV.viewDouble(scratch);
-    const keel::ArrayRef<keel::f64> r = single1 ? keel::ArrayRef<keel::f64>{} : rV.viewDouble(scratch);
+    const keel::ArrayRef<keel::f64> c = coerce::viewDouble(cV, scratch);
+    const keel::ArrayRef<keel::f64> r = single1 ? keel::ArrayRef<keel::f64>{} : coerce::viewDouble(rV, scratch);
     if (anySingle) {
         auto out = Value::matrixUninit(m, n, ValueType::SINGLE, mr);
         keel::linalg::toeplitz_f64_to_f32(
-            c, r, mutMatView<keel::f32>(out.singleDataMut(), m, n));
+            c, r, mutMatView<keel::f32>(out.dataMut<keel::f32>(), m, n));
         return out;
     }
     auto out = Value::matrixUninit(m, n, ValueType::DOUBLE, mr);
-    keel::linalg::toeplitz(c, r, mutMatView<keel::f64>(out.doubleDataMut(), m, n));
+    keel::linalg::toeplitz(c, r, mutMatView<keel::f64>(out.dataMut<keel::f64>(), m, n));
     return preserveExactType ? numkit::cast(out, mtypeName(cV.type()), mr) : out;
 }
 
@@ -502,24 +502,24 @@ Value hankel(const Value &cV, const Value &rV, keel::Allocator *mr)
     const bool preserveExactType = !anyCplx && !anySingle && (single1 || rV.type() == cV.type()) &&
         (isIntegerType(cV.type()) || cV.isLogical() || cV.isChar());
     if (anyCplx) {
-        auto c = cV.viewComplex(scratch);
-        keel::ArrayRef<keel::c64> r = single1 ? keel::ArrayRef<keel::c64>{} : rV.viewComplex(scratch);
+        auto c = coerce::viewComplex(cV, scratch);
+        keel::ArrayRef<keel::c64> r = single1 ? keel::ArrayRef<keel::c64>{} : coerce::viewComplex(rV, scratch);
         auto out = Value::matrixUninit(m, n, ValueType::COMPLEX, mr);
         keel::linalg::hankel_complex(
-            c, r, mutMatView<keel::c64>(out.complexDataMut(), m, n));
+            c, r, mutMatView<keel::c64>(out.dataMut<keel::c64>(), m, n));
         return anySingle ? numkit::narrowDoubleToSingle(out, mr) : out;
     }
 
-    const keel::ArrayRef<keel::f64> c = cV.viewDouble(scratch);
-    const keel::ArrayRef<keel::f64> r = single1 ? keel::ArrayRef<keel::f64>{} : rV.viewDouble(scratch);
+    const keel::ArrayRef<keel::f64> c = coerce::viewDouble(cV, scratch);
+    const keel::ArrayRef<keel::f64> r = single1 ? keel::ArrayRef<keel::f64>{} : coerce::viewDouble(rV, scratch);
     if (anySingle) {
         auto out = Value::matrixUninit(m, n, ValueType::SINGLE, mr);
         keel::linalg::hankel_f64_to_f32(
-            c, r, mutMatView<keel::f32>(out.singleDataMut(), m, n));
+            c, r, mutMatView<keel::f32>(out.dataMut<keel::f32>(), m, n));
         return out;
     }
     auto out = Value::matrixUninit(m, n, ValueType::DOUBLE, mr);
-    keel::linalg::hankel(c, r, mutMatView<keel::f64>(out.doubleDataMut(), m, n));
+    keel::linalg::hankel(c, r, mutMatView<keel::f64>(out.dataMut<keel::f64>(), m, n));
     return preserveExactType ? numkit::cast(out, mtypeName(cV.type()), mr) : out;
 }
 
@@ -535,16 +535,16 @@ Value vander(const Value &v, keel::Allocator *mr)
     }
     keel::ArenaTemp scratch = keel::get_scratch(mr);
     if (v.isComplex()) {
-        const keel::ArrayRef<keel::c64> vv = v.viewComplex(scratch);
+        const keel::ArrayRef<keel::c64> vv = coerce::viewComplex(v, scratch);
         auto m = Value::matrixUninit(n, n, ValueType::COMPLEX, mr);
         keel::Array<keel::usize> rIdx(n, scratch.allocator());
         keel::iota(rIdx.as_mut_ref(), keel::usize{0});
-        fillVanderComplexCols(n - 1u, n, vv.data(), m.complexDataMut(), rIdx.as_ref());
+        fillVanderComplexCols(n - 1u, n, vv.data(), m.dataMut<keel::c64>(), rIdx.as_ref());
         return numkit::narrowDoubleToSingleIf(m, wantSingle, mr);
     }
-    const keel::ArrayRef<keel::f64> vv = v.viewDouble(scratch);
+    const keel::ArrayRef<keel::f64> vv = coerce::viewDouble(v, scratch);
     auto m = Value::matrixUninit(n, n, ValueType::DOUBLE, mr);
-    keel::linalg::vandermonde(vv, mutMatView<keel::f64>(m.doubleDataMut(), n, n));
+    keel::linalg::vandermonde(vv, mutMatView<keel::f64>(m.dataMut<keel::f64>(), n, n));
     return numkit::narrowDoubleToSingleIf(m, wantSingle, mr);
 }
 
@@ -565,12 +565,12 @@ Value compan(const Value &p, keel::Allocator *mr)
     const keel::usize n = pn - 1u;
     keel::ArenaTemp scratch = keel::get_scratch(mr);
     if (p.isComplex()) {
-        const keel::ArrayRef<keel::c64> pv = p.viewComplex(scratch);
+        const keel::ArrayRef<keel::c64> pv = coerce::viewComplex(p, scratch);
         if (pv[0].real() == 0.0 && pv[0].imag() == 0.0)
             throw Error("compan: leading coefficient must be non-zero",
                         0, 0, "compan", "", "numkit:compan:zeroLead");
         auto m = Value::matrix(n, n, ValueType::COMPLEX, mr);
-        keel::c64 *mp = m.complexDataMut();
+        keel::c64 *mp = m.dataMut<keel::c64>();
         keel::Array<keel::usize> idx(n, scratch.allocator());
         keel::iota(idx.as_mut_ref(), keel::usize{0});
         keel::for_each(idx.as_ref(), [&](keel::usize j) {
@@ -580,10 +580,10 @@ Value compan(const Value &p, keel::Allocator *mr)
         });
         return numkit::narrowDoubleToSingleIf(m, wantSingle, mr);
     }
-    const keel::ArrayRef<keel::f64> pv = p.viewDouble(scratch);
+    const keel::ArrayRef<keel::f64> pv = coerce::viewDouble(p, scratch);
     auto m = Value::matrixUninit(n, n, ValueType::DOUBLE, mr);
     const keel::Error err = keel::linalg::companion(
-        pv, mutMatView<keel::f64>(m.doubleDataMut(), n, n));
+        pv, mutMatView<keel::f64>(m.dataMut<keel::f64>(), n, n));
     if (!err.is_ok())
         throw Error("compan: leading coefficient must be non-zero",
                     0, 0, "compan", "", "numkit:compan:zeroLead");

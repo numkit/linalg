@@ -16,6 +16,7 @@
 #include <numkit/value/error.hpp>
 #include <numkit/value/value.hpp>
 #include <numkit/value/value_factory.hpp>
+#include <numkit/value/coercions.hpp>
 
 namespace numkit::linalg {
 
@@ -53,21 +54,21 @@ void ordqz_select(const Value &aa, const Value &bb, const Value &q, const Value 
     Value Qout  = createComplexMatrix(n, n, mr);
     Value Zout  = createComplexMatrix(n, n, mr);
 
-    aa.copyAsComplex({AAout.complexDataMut(), n * n});
-    bb.copyAsComplex({BBout.complexDataMut(), n * n});
-    q.copyAsComplex({Qout.complexDataMut(), n * n});
-    z.copyAsComplex({Zout.complexDataMut(), n * n});
+    coerce::copyAsComplex(aa, {AAout.dataMut<keel::c64>(), n * n});
+    coerce::copyAsComplex(bb, {BBout.dataMut<keel::c64>(), n * n});
+    coerce::copyAsComplex(q, {Qout.dataMut<keel::c64>(), n * n});
+    coerce::copyAsComplex(z, {Zout.dataMut<keel::c64>(), n * n});
 
     keel::ArenaTemp scratch = keel::get_scratch(mr);
     keel::Array<keel::u8> sel(n, keel::u8(0), scratch.allocator());
-    select.copyAsLogicalBytes(sel.as_mut_ref());
+    coerce::copyAsLogicalBytes(select, sel.as_mut_ref());
 
     keel::discard(keel::linalg::ordqz_complex(
         sel.as_ref(),
-        keel::MutMatRef<keel::c64>({AAout.complexDataMut(), n * n}, n, n),
-        keel::MutMatRef<keel::c64>({BBout.complexDataMut(), n * n}, n, n),
-        keel::MutMatRef<keel::c64>({Qout.complexDataMut(), n * n}, n, n),
-        keel::MutMatRef<keel::c64>({Zout.complexDataMut(), n * n}, n, n),
+        keel::MutMatRef<keel::c64>({AAout.dataMut<keel::c64>(), n * n}, n, n),
+        keel::MutMatRef<keel::c64>({BBout.dataMut<keel::c64>(), n * n}, n, n),
+        keel::MutMatRef<keel::c64>({Qout.dataMut<keel::c64>(), n * n}, n, n),
+        keel::MutMatRef<keel::c64>({Zout.dataMut<keel::c64>(), n * n}, n, n),
         mr));
 
     if (!outs.empty()) outs[0] = numkit::narrowDoubleToSingleIf(numkit::narrowComplexIfReal(AAout, mr), wantSingle, mr);
@@ -92,8 +93,8 @@ void ordqz_domain(const Value &aa, const Value &bb, const Value &q, const Value 
     keel::ArenaTemp scratch = keel::get_scratch(mr);
     keel::Array<keel::u8> sel(n, keel::u8{0}, scratch.allocator());
     keel::linalg::ordqz_domain_mask(
-        aa.viewMatComplex(scratch),
-        bb.viewMatComplex(scratch),
+        coerce::viewMatComplex(aa, scratch),
+        coerce::viewMatComplex(bb, scratch),
         dom,
         sel.as_mut_ref());
     Value select = (n == 1u)

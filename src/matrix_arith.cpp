@@ -32,19 +32,19 @@ namespace {
 inline Value demoteRealIfNearlyZeroImag(const Value &val, keel::Allocator *mr)
 {
     if (val.type() == ValueType::COMPLEX_SINGLE) {
-        const keel::c32 *cd = val.complexSingleData();
+        const keel::c32 *cd = val.data<keel::c32>();
         const keel::usize num = val.numel();
         if (!keel::linalg::all_imag_nearly_zero_f32(cd, num))
             return val;
         if (num == 0u)
             return Value::like(val, ValueType::SINGLE, mr);
         Value out = Value::likeUninit(val, ValueType::SINGLE, mr);
-        keel::vmath::real<keel::c32>(cd, out.singleDataMut(), num);
+        keel::vmath::real<keel::c32>(cd, out.dataMut<keel::f32>(), num);
         return out;
     }
     if (val.type() != ValueType::COMPLEX)
         return val;
-    const keel::c64 *cd = val.complexData();
+    const keel::c64 *cd = val.data<keel::c64>();
     const keel::usize num = val.numel();
     if (!keel::linalg::all_imag_nearly_zero_f64(cd, num))
         return val;
@@ -53,7 +53,7 @@ inline Value demoteRealIfNearlyZeroImag(const Value &val, keel::Allocator *mr)
     if (num == 0u)
         return Value::like(val, ValueType::DOUBLE, mr);
     Value out = Value::likeUninit(val, ValueType::DOUBLE, mr);
-    keel::vmath::real<keel::c64>(cd, out.doubleDataMut(), num);
+    keel::vmath::real<keel::c64>(cd, out.dataMut<keel::f64>(), num);
     return out;
 }
 
@@ -108,30 +108,30 @@ Value matrixSolve(const Value &a, const Value &b, const char *opname, keel::Allo
 
     if (anyCplx) {
         if (wantSingle) {
-            auto av = a.viewComplexSingle(arena);
-            auto bv = b.viewComplexSingle(arena);
+            auto av = coerce::viewComplexSingle(a, arena);
+            auto bv = coerce::viewComplexSingle(b, arena);
             if (m == n) {
                 Value x = squareSolve<keel::c32>(av.data(), bv.data(), n, k, ValueType::COMPLEX_SINGLE, mr, arena);
                 return demoteRealIfNearlyZeroImag(x, mr);
             }
             Value x = createComplexSingleMatrixUninit(n, k, mr);
             if (!keel::linalg::lapack::la_solve(m, n, k, av.data(), m, bv.data(), m,
-                                                x.complexSingleDataMut(), n, arena.allocator())) {
+                                                x.dataMut<keel::c32>(), n, arena.allocator())) {
                 throw Error(keel::format("{}: matrix is singular or rank-deficient", opname),
                             0, 0, opname, "",
                             keel::format("numkit:{}:singular", opname));
             }
             return demoteRealIfNearlyZeroImag(x, mr);
         }
-        auto av = a.viewComplex(arena);
-        auto bv = b.viewComplex(arena);
+        auto av = coerce::viewComplex(a, arena);
+        auto bv = coerce::viewComplex(b, arena);
         if (m == n) {
             Value x = squareSolve<keel::c64>(av.data(), bv.data(), n, k, ValueType::COMPLEX, mr, arena);
             return demoteRealIfNearlyZeroImag(x, mr);
         }
         Value x = createComplexMatrixUninit(n, k, mr);
         if (!keel::linalg::lapack::la_solve(m, n, k, av.data(), m, bv.data(), m,
-                                            x.complexDataMut(), n, arena.allocator())) {
+                                            x.dataMut<keel::c64>(), n, arena.allocator())) {
             throw Error(keel::format("{}: matrix is singular or rank-deficient", opname),
                         0, 0, opname, "",
                         keel::format("numkit:{}:singular", opname));
@@ -140,14 +140,14 @@ Value matrixSolve(const Value &a, const Value &b, const char *opname, keel::Allo
     }
 
     if (wantSingle) {
-        auto av = a.viewSingle(arena);
-        auto bv = b.viewSingle(arena);
+        auto av = coerce::viewSingle(a, arena);
+        auto bv = coerce::viewSingle(b, arena);
         if (m == n)
             return squareSolve<keel::f32>(av.data(), bv.data(), n, k, ValueType::SINGLE, mr, arena);
 
         Value x = Value::matrixUninit(n, k, ValueType::SINGLE, mr);
         if (!keel::linalg::lapack::la_solve(m, n, k, av.data(), m, bv.data(), m,
-                                            x.singleDataMut(), n, arena.allocator())) {
+                                            x.dataMut<keel::f32>(), n, arena.allocator())) {
             throw Error(keel::format("{}: matrix is singular or rank-deficient", opname),
                         0, 0, opname, "",
                         keel::format("numkit:{}:singular", opname));
@@ -155,14 +155,14 @@ Value matrixSolve(const Value &a, const Value &b, const char *opname, keel::Allo
         return x;
     }
 
-    auto av = a.viewDouble(arena);
-    auto bv = b.viewDouble(arena);
+    auto av = coerce::viewDouble(a, arena);
+    auto bv = coerce::viewDouble(b, arena);
     if (m == n)
         return squareSolve<keel::f64>(av.data(), bv.data(), n, k, ValueType::DOUBLE, mr, arena);
 
     Value x = Value::matrixUninit(n, k, ValueType::DOUBLE, mr);
     if (!keel::linalg::lapack::la_solve(m, n, k, av.data(), m, bv.data(), m,
-                                        x.doubleDataMut(), n, arena.allocator())) {
+                                        x.dataMut<keel::f64>(), n, arena.allocator())) {
         throw Error(keel::format("{}: matrix is singular or rank-deficient", opname),
                     0, 0, opname, "",
                     keel::format("numkit:{}:singular", opname));
@@ -272,28 +272,28 @@ Value mtimesTransposed(const Value &a, keel::u8 transA, const Value &b, keel::u8
             return Value::matrix(M, N, outSingle ? ValueType::SINGLE : ValueType::DOUBLE, p);
         keel::ArenaTemp scratch = keel::get_scratch(p);
         if (outSingle) {
-            const keel::ArrayRef<keel::c32> av = a.viewComplexSingle(scratch);
-            const keel::ArrayRef<keel::c32> bv = b.viewComplexSingle(scratch);
+            const keel::ArrayRef<keel::c32> av = coerce::viewComplexSingle(a, scratch);
+            const keel::ArrayRef<keel::c32> bv = coerce::viewComplexSingle(b, scratch);
             auto r = createComplexSingleMatrixUninit(M, N, p);
             keel::linalg::blas::gemm<keel::c32>(toBlasTransCx(transA), toBlasTransCx(transB),
                                                 M, N, K,
                                                 keel::c32(1.0f, 0.0f), av.data(), aR,
                                                 bv.data(), bR,
-                                                keel::c32(0.0f, 0.0f), r.complexSingleDataMut(), M);
-            if (keel::vmath::all_imag_zero(r.complexSingleData(), M * N))
-                return narrowComplex(keel::move(r), p);
+                                                keel::c32(0.0f, 0.0f), r.dataMut<keel::c32>(), M);
+            if (keel::vmath::all_imag_zero(r.data<keel::c32>(), M * N))
+                return coerce::narrowComplex(keel::move(r), p);
             return r;
         }
-        const keel::ArrayRef<keel::c64> av = a.viewComplex(scratch);
-        const keel::ArrayRef<keel::c64> bv = b.viewComplex(scratch);
+        const keel::ArrayRef<keel::c64> av = coerce::viewComplex(a, scratch);
+        const keel::ArrayRef<keel::c64> bv = coerce::viewComplex(b, scratch);
         auto r = createComplexMatrixUninit(M, N, p);
         keel::linalg::blas::gemm<keel::c64>(toBlasTransCx(transA), toBlasTransCx(transB),
                                             M, N, K,
                                             keel::c64(1.0, 0.0), av.data(), aR,
                                             bv.data(), bR,
-                                            keel::c64(0.0, 0.0), r.complexDataMut(), M);
-        if (keel::vmath::all_imag_zero(r.complexData(), M * N))
-            return narrowComplex(keel::move(r), p);
+                                            keel::c64(0.0, 0.0), r.dataMut<keel::c64>(), M);
+        if (keel::vmath::all_imag_zero(r.data<keel::c64>(), M * N))
+            return coerce::narrowComplex(keel::move(r), p);
         return r;
     }
 
@@ -303,12 +303,12 @@ Value mtimesTransposed(const Value &a, keel::u8 transA, const Value &b, keel::u8
         if (M == 0u || N == 0u || K == 0u)
             return Value::matrix(M, N, ValueType::SINGLE, p);
         auto r = Value::matrixUninit(M, N, ValueType::SINGLE, p);
-        keel::f32 *rd = r.singleDataMut();
+        keel::f32 *rd = r.dataMut<keel::f32>();
         if (a.type() == ValueType::SINGLE && b.type() == ValueType::SINGLE) {
             keel::linalg::blas::gemm<keel::f32>(toBlasTransReal(transA), toBlasTransReal(transB),
                                                 M, N, K,
-                                                1.0f, a.singleData(), aR,
-                                                b.singleData(), bR,
+                                                1.0f, a.data<keel::f32>(), aR,
+                                                b.data<keel::f32>(), bR,
                                                 0.0f, rd, M);
             return r;
         }
@@ -316,20 +316,20 @@ Value mtimesTransposed(const Value &a, keel::u8 transA, const Value &b, keel::u8
         keel::Array<keel::f32> afScratch(scratch.allocator()), bfScratch(scratch.allocator());
         const keel::f32 *afPtr = nullptr;
         if (a.type() == ValueType::SINGLE) {
-            afPtr = a.singleData();
+            afPtr = a.data<keel::f32>();
         } else {
             const keel::usize na = aR * aC;
             afScratch.resize(na);
-            keel::vmath::convert<keel::f64, keel::f32>(a.doubleData(), afScratch.data(), na);
+            keel::vmath::convert<keel::f64, keel::f32>(a.data<keel::f64>(), afScratch.data(), na);
             afPtr = afScratch.data();
         }
         const keel::f32 *bfPtr = nullptr;
         if (b.type() == ValueType::SINGLE) {
-            bfPtr = b.singleData();
+            bfPtr = b.data<keel::f32>();
         } else {
             const keel::usize nb = bR * bC;
             bfScratch.resize(nb);
-            keel::vmath::convert<keel::f64, keel::f32>(b.doubleData(), bfScratch.data(), nb);
+            keel::vmath::convert<keel::f64, keel::f32>(b.data<keel::f64>(), bfScratch.data(), nb);
             bfPtr = bfScratch.data();
         }
         keel::linalg::blas::gemm<keel::f32>(toBlasTransReal(transA), toBlasTransReal(transB),
@@ -346,9 +346,9 @@ Value mtimesTransposed(const Value &a, keel::u8 transA, const Value &b, keel::u8
         auto r = Value::matrixUninit(M, N, ValueType::DOUBLE, p);
         keel::linalg::blas::gemm<keel::f64>(toBlasTransReal(transA), toBlasTransReal(transB),
                                             M, N, K,
-                                            1.0, a.doubleData(), aR,
-                                            b.doubleData(), bR,
-                                            0.0, r.doubleDataMut(), M);
+                                            1.0, a.data<keel::f64>(), aR,
+                                            b.data<keel::f64>(), bR,
+                                            0.0, r.dataMut<keel::f64>(), M);
         return r;
     }
     throw Error("Unsupported types for *", 0, 0, "mtimes", "", "numkit:mtimes:unsupportedTypes");
@@ -376,9 +376,9 @@ Value mtimesAccumulate(Value &acc, bool isAdd,
                 && !isAliasedWithAcc<keel::f64>(acc, a, b)) {
                 keel::linalg::blas::gemm<keel::f64>(toBlasTransReal(transA), toBlasTransReal(transB),
                                                     M, N, K,
-                                                    isAdd ? 1.0 : -1.0, a.doubleData(), aR,
-                                                    b.doubleData(), bR,
-                                                    1.0, acc.doubleDataMut(), M);
+                                                    isAdd ? 1.0 : -1.0, a.data<keel::f64>(), aR,
+                                                    b.data<keel::f64>(), bR,
+                                                    1.0, acc.dataMut<keel::f64>(), M);
                 return keel::move(acc);
             }
             if (acc.type() == ValueType::SINGLE
@@ -386,9 +386,9 @@ Value mtimesAccumulate(Value &acc, bool isAdd,
                 && !isAliasedWithAcc<keel::f32>(acc, a, b)) {
                 keel::linalg::blas::gemm<keel::f32>(toBlasTransReal(transA), toBlasTransReal(transB),
                                                     M, N, K,
-                                                    isAdd ? 1.0f : -1.0f, a.singleData(), aR,
-                                                    b.singleData(), bR,
-                                                    1.0f, acc.singleDataMut(), M);
+                                                    isAdd ? 1.0f : -1.0f, a.data<keel::f32>(), aR,
+                                                    b.data<keel::f32>(), bR,
+                                                    1.0f, acc.dataMut<keel::f32>(), M);
                 return keel::move(acc);
             }
             if (acc.type() == ValueType::COMPLEX
@@ -396,11 +396,11 @@ Value mtimesAccumulate(Value &acc, bool isAdd,
                 && !isAliasedWithAcc<keel::c64>(acc, a, b)) {
                 keel::linalg::blas::gemm<keel::c64>(toBlasTransCx(transA), toBlasTransCx(transB),
                                                     M, N, K,
-                                                    keel::c64(isAdd ? 1.0 : -1.0, 0.0), a.complexData(), aR,
-                                                    b.complexData(), bR,
-                                                    keel::c64(1.0, 0.0), acc.complexDataMut(), M);
-                if (keel::vmath::all_imag_zero(acc.complexData(), M * N))
-                    return narrowComplex(keel::move(acc), p);
+                                                    keel::c64(isAdd ? 1.0 : -1.0, 0.0), a.data<keel::c64>(), aR,
+                                                    b.data<keel::c64>(), bR,
+                                                    keel::c64(1.0, 0.0), acc.dataMut<keel::c64>(), M);
+                if (keel::vmath::all_imag_zero(acc.data<keel::c64>(), M * N))
+                    return coerce::narrowComplex(keel::move(acc), p);
                 return keel::move(acc);
             }
             if (acc.type() == ValueType::COMPLEX_SINGLE
@@ -408,11 +408,11 @@ Value mtimesAccumulate(Value &acc, bool isAdd,
                 && !isAliasedWithAcc<keel::c32>(acc, a, b)) {
                 keel::linalg::blas::gemm<keel::c32>(toBlasTransCx(transA), toBlasTransCx(transB),
                                                     M, N, K,
-                                                    keel::c32(isAdd ? 1.0f : -1.0f, 0.0f), a.complexSingleData(), aR,
-                                                    b.complexSingleData(), bR,
-                                                    keel::c32(1.0f, 0.0f), acc.complexSingleDataMut(), M);
-                if (keel::vmath::all_imag_zero(acc.complexSingleData(), M * N))
-                    return narrowComplex(keel::move(acc), p);
+                                                    keel::c32(isAdd ? 1.0f : -1.0f, 0.0f), a.data<keel::c32>(), aR,
+                                                    b.data<keel::c32>(), bR,
+                                                    keel::c32(1.0f, 0.0f), acc.dataMut<keel::c32>(), M);
+                if (keel::vmath::all_imag_zero(acc.data<keel::c32>(), M * N))
+                    return coerce::narrowComplex(keel::move(acc), p);
                 return keel::move(acc);
             }
         }
@@ -484,8 +484,8 @@ Value mldivide(const Value &a, const Value &b, keel::Allocator *mr)
         if (a.isComplex() || b.isComplex()) {
             const bool outSingle = (a.type() == ValueType::COMPLEX_SINGLE || a.type() == ValueType::SINGLE ||
                                     b.type() == ValueType::COMPLEX_SINGLE || b.type() == ValueType::SINGLE);
-            const keel::c64 ca = a.toComplex();
-            const keel::c64 cb = b.toComplex();
+            const keel::c64 ca = coerce::toComplex(a);
+            const keel::c64 cb = coerce::toComplex(b);
             const keel::c64 res = cb / ca;
             if (outSingle) {
                 return demoteRealIfNearlyZeroImag(
@@ -523,7 +523,7 @@ Value mpower(const Value &a, const Value &b, keel::Allocator *mr)
         if (a.isComplex() || b.isComplex()) {
             const bool outSingle = (a.type() == ValueType::COMPLEX_SINGLE || a.type() == ValueType::SINGLE ||
                                     b.type() == ValueType::COMPLEX_SINGLE || b.type() == ValueType::SINGLE);
-            const keel::c64 res = keel::pow(a.toComplex(), b.toComplex());
+            const keel::c64 res = keel::pow(coerce::toComplex(a), coerce::toComplex(b));
             if (outSingle)
                 return Value::complexSingleScalar(keel::as<keel::f32>(res.real()),
                                                   keel::as<keel::f32>(res.imag()), p);
@@ -539,7 +539,7 @@ Value mpower(const Value &a, const Value &b, keel::Allocator *mr)
         }
         if (a.type() == ValueType::SINGLE || b.type() == ValueType::SINGLE) {
             Value r = Value::matrixUninit(1u, 1u, ValueType::SINGLE, p);
-            r.singleDataMut()[0] = keel::as<keel::f32>(keel::pow(base, e));
+            r.dataMut<keel::f32>()[0] = keel::as<keel::f32>(keel::pow(base, e));
             return r;
         }
         return Value::scalar(keel::pow(base, e), p);
@@ -549,8 +549,8 @@ Value mpower(const Value &a, const Value &b, keel::Allocator *mr)
         && a.dims().ndim() == 2) {
         const keel::usize r = a.dims().rows();
         const bool bCplx = b.isComplex();
-        const keel::f64 bs = bCplx ? b.toComplex().real() : b.toScalar();
-        const bool bRealInt = (!bCplx || b.toComplex().imag() == 0.0)
+        const keel::f64 bs = bCplx ? coerce::toComplex(b).real() : b.toScalar();
+        const bool bRealInt = (!bCplx || coerce::toComplex(b).imag() == 0.0)
                               && keel::is_finite(bs) && keel::floor(bs) == bs
                               && keel::abs(bs) <= 1e9;
         if (bRealInt) {
@@ -569,12 +569,12 @@ Value mpower(const Value &a, const Value &b, keel::Allocator *mr)
             if (a.isComplex()) {
                 Value out = createComplexMatrixUninit(r, r, p);
                 const keel::Error err = keel::linalg::matpow_int(
-                    a.viewMatComplex(scratch), n,
-                    keel::MutMatRef<keel::c64>({out.complexDataMut(), r * r}, r, r),
+                    coerce::viewMatComplex(a, scratch), n,
+                    keel::MutMatRef<keel::c64>({out.dataMut<keel::c64>(), r * r}, r, r),
                     scratch.allocator());
                 if (!err.is_ok()) {
                     if (err.code == keel::ErrorCode::Singular) {
-                        keel::fill_n(out.complexDataMut(), r * r,
+                        keel::fill_n(out.dataMut<keel::c64>(), r * r,
                                      keel::c64(keel::Limits<keel::f64>::infinity(), 0.0));
                         return numkit::narrowDoubleToSingleIf(numkit::narrowComplexIfReal(out, p), wantSingle, p);
                     }
@@ -584,29 +584,29 @@ Value mpower(const Value &a, const Value &b, keel::Allocator *mr)
             }
             Value out = Value::matrixUninit(r, r, ValueType::DOUBLE, p);
             const keel::Error err = keel::linalg::matpow_int(
-                a.viewMatDouble(scratch), n,
-                keel::MutMatRef<keel::f64>({out.doubleDataMut(), r * r}, r, r),
+                coerce::viewMatDouble(a, scratch), n,
+                keel::MutMatRef<keel::f64>({out.dataMut<keel::f64>(), r * r}, r, r),
                 scratch.allocator());
             if (!err.is_ok()) {
                 if (err.code == keel::ErrorCode::Singular) {
-                    keel::fill_n(out.doubleDataMut(), r * r, keel::Limits<keel::f64>::infinity());
+                    keel::fill_n(out.dataMut<keel::f64>(), r * r, keel::Limits<keel::f64>::infinity());
                     return numkit::narrowDoubleToSingleIf(out, wantSingle, p);
                 }
                 throw Error("mpower: matrix power computation failed", 0, 0, "power", "", "numkit:power:failed");
             }
             return numkit::narrowDoubleToSingleIf(out, wantSingle, p);
         }
-        const keel::c64 expC = bCplx ? b.toComplex() : keel::c64(bs, 0.0);
+        const keel::c64 expC = bCplx ? coerce::toComplex(b) : keel::c64(bs, 0.0);
         const bool realOperands = !a.isComplex() && !bCplx;
         keel::ArenaTemp scratch = keel::get_scratch(p);
         keel::Array<keel::c64> ac(r * r, scratch.allocator());
-        a.copyAsComplex({ac.data(), r * r});
+        coerce::copyAsComplex(a, {ac.data(), r * r});
         Value outC = Value::matrixUninit(r, r, ValueType::COMPLEX, p);
         bool outIsReal = false;
         const keel::Error err = keel::linalg::matpow_general(
             keel::MatRef<keel::c64>(ac.as_ref(), r, r),
             expC, realOperands,
-            keel::MutMatRef<keel::c64>(keel::MutArrayRef<keel::c64>(outC.complexDataMut(), r * r), r, r),
+            keel::MutMatRef<keel::c64>(keel::MutArrayRef<keel::c64>(outC.dataMut<keel::c64>(), r * r), r, r),
             outIsReal, p);
         if (!err.is_ok()) {
             if (err.code == keel::ErrorCode::NotConverged)
@@ -615,7 +615,7 @@ Value mpower(const Value &a, const Value &b, keel::Allocator *mr)
         }
         if (outIsReal) {
             Value outR = Value::matrixUninit(r, r, ValueType::DOUBLE, p);
-            keel::vmath::real<keel::c64>(outC.complexData(), outR.doubleDataMut(), r * r);
+            keel::vmath::real<keel::c64>(outC.data<keel::c64>(), outR.dataMut<keel::f64>(), r * r);
             return outR;
         }
         return outC;
@@ -644,8 +644,8 @@ Value mpower(const Value &a, const Value &b, keel::Allocator *mr)
             if (av > 0.0 && keel::is_finite(av)) {
                 Value out = Value::matrixUninit(n, n, ValueType::DOUBLE, p);
                 const keel::Error err = keel::linalg::scalar_matpow(
-                    av, b.viewMatDouble(scratch),
-                    keel::MutMatRef<keel::f64>({out.doubleDataMut(), n * n}, n, n),
+                    av, coerce::viewMatDouble(b, scratch),
+                    keel::MutMatRef<keel::f64>({out.dataMut<keel::f64>(), n * n}, n, n),
                     scratch.allocator());
                 if (!err.is_ok()) throwScalarMatpowErr(err);
                 return numkit::narrowDoubleToSingleIf(out, outSingle, p);
@@ -653,11 +653,11 @@ Value mpower(const Value &a, const Value &b, keel::Allocator *mr)
         }
         Value out = createComplexMatrixUninit(n, n, p);
         const keel::Error err = keel::linalg::scalar_matpow(
-            a.toComplex(), b.viewMatComplex(scratch),
-            keel::MutMatRef<keel::c64>({out.complexDataMut(), n * n}, n, n),
+            coerce::toComplex(a), coerce::viewMatComplex(b, scratch),
+            keel::MutMatRef<keel::c64>({out.dataMut<keel::c64>(), n * n}, n, n),
             scratch.allocator());
         if (!err.is_ok()) throwScalarMatpowErr(err);
-        return numkit::narrowDoubleToSingleIf(numkit::narrowComplex(keel::move(out), p), outSingle, p);
+        return numkit::narrowDoubleToSingleIf(numkit::coerce::narrowComplex(keel::move(out), p), outSingle, p);
     }
     throw Error("Matrix power not implemented", 0, 0, "power", "",
                 "numkit:power:notImplemented");

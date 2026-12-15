@@ -71,7 +71,7 @@ void ldl(const Value &a, const Value &opt1, const Value &opt2,
     const Value Aw = numkit::widenSingleToDouble(a, mr);
     keel::ArenaTemp scratch = keel::get_scratch(mr);
     if (Aw.isComplex()) {
-        const keel::c64 *ad = Aw.complexData();
+        const keel::c64 *ad = Aw.data<keel::c64>();
         if (!keel::linalg::has_real_diagonal(keel::MatRef<keel::c64>({ad, n * n}, n, n), 0.0))
             throw Error("ldl: matrix must have real diagonal",
                         0, 0, "ldl", "", "numkit:ldl:ComplexDiag");
@@ -88,7 +88,7 @@ void ldl(const Value &a, const Value &opt1, const Value &opt2,
                         0, 0, "ldl", "", "numkit:ldl:NeedsBKPivoting");
 
         Value L = createComplexMatrix(n, n, mr);
-        keel::c64 *Ld = L.complexDataMut();
+        keel::c64 *Ld = L.dataMut<keel::c64>();
         if (upper_form) {
             keel::linalg::ldl_lower_to_upper(
                 keel::MatRef<keel::c64>({L_buf.data(), n * n}, n, n),
@@ -110,7 +110,7 @@ void ldl(const Value &a, const Value &opt1, const Value &opt2,
     keel::Array<keel::f64> L_buf(n * n, scratch.allocator());
     keel::Array<keel::f64> D_buf(n, scratch.allocator());
     if (!keel::linalg::ldl_factor(
-            keel::MatRef<keel::f64>({Aw.doubleData(), n * n}, n, n),
+            keel::MatRef<keel::f64>({Aw.data<keel::f64>(), n * n}, n, n),
             keel::MutMatRef<keel::f64>({L_buf.data(), n * n}, n, n),
             keel::MutArrayRef<keel::f64>(D_buf.data(), n),
             mr).is_ok())
@@ -119,7 +119,7 @@ void ldl(const Value &a, const Value &opt1, const Value &opt2,
                     0, 0, "ldl", "", "numkit:ldl:NeedsBKPivoting");
 
     Value L = Value::matrix(n, n, ValueType::DOUBLE, mr);
-    keel::f64 *Ld = L.doubleDataMut();
+    keel::f64 *Ld = L.dataMut<keel::f64>();
     if (upper_form) {
         keel::linalg::ldl_lower_to_upper(
             keel::MatRef<keel::f64>({L_buf.data(), n * n}, n, n),
