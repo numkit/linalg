@@ -15,6 +15,7 @@
 #include "linalg_internal.hpp"
 #include <numkit/value/error.hpp>
 #include <numkit/value/value.hpp>
+#include <numkit/value/value_factory.hpp>
 
 namespace numkit::linalg {
 
@@ -47,10 +48,10 @@ void ordqz_select(const Value &aa, const Value &bb, const Value &q, const Value 
         return;
     }
 
-    Value AAout = Value::complexMatrix(n, n, mr);
-    Value BBout = Value::complexMatrix(n, n, mr);
-    Value Qout  = Value::complexMatrix(n, n, mr);
-    Value Zout  = Value::complexMatrix(n, n, mr);
+    Value AAout = createComplexMatrix(n, n, mr);
+    Value BBout = createComplexMatrix(n, n, mr);
+    Value Qout  = createComplexMatrix(n, n, mr);
+    Value Zout  = createComplexMatrix(n, n, mr);
 
     aa.copyAsComplex({AAout.complexDataMut(), n * n});
     bb.copyAsComplex({BBout.complexDataMut(), n * n});
@@ -97,7 +98,7 @@ void ordqz_domain(const Value &aa, const Value &bb, const Value &q, const Value 
         sel.as_mut_ref());
     Value select = (n == 1u)
         ? Value::logicalScalar(sel[0] != 0u, mr)
-        : Value::fromVector(sel.as_ref(), /*asRow=*/true, ValueType::LOGICAL, mr);
+        : fromVector(sel.as_ref(), /*asRow=*/true, ValueType::LOGICAL, mr);
 
     ordqz_select(aa, bb, q, z, select, outs, mr);
 }

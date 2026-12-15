@@ -4,6 +4,7 @@
 #include <keel/core.h>
 #include <keel/math.h>
 #include "dual_engine_fixture.hpp"
+#include <numkit/value/subscripts.hpp>
 
 using namespace m_test;
 
@@ -23,8 +24,8 @@ TEST_P(DecompositionTest, DefaultEmptyAndProperties)
     eval("sz = d.MatrixSize;");
     auto *sz = getVarPtr("sz");
     ASSERT_NE(sz, nullptr);
-    EXPECT_DOUBLE_EQ((*sz)(0, 0), 0.0);
-    EXPECT_DOUBLE_EQ((*sz)(0, 1), 0.0);
+    EXPECT_DOUBLE_EQ(numkit::doubleElem((*sz), 0, 0), 0.0);
+    EXPECT_DOUBLE_EQ(numkit::doubleElem((*sz), 0, 1), 0.0);
     EXPECT_TRUE(keel::is_inf(evalScalar("rcond(d)")));
     EXPECT_FALSE(evalBool("isIllConditioned(d)"));
     EXPECT_DOUBLE_EQ(evalScalar("size(d, 1)"), 1.0);
@@ -133,10 +134,10 @@ TEST_P(DecompositionTest, TriangularDiagonalPermutedBandedHessenberg)
     auto *xl = getVarPtr("xl");
     ASSERT_NE(xu, nullptr);
     ASSERT_NE(xl, nullptr);
-    EXPECT_NEAR((*xu)(0, 0), 1.0, 1e-13);
-    EXPECT_NEAR((*xu)(1, 0), 1.0, 1e-13);
-    EXPECT_NEAR((*xl)(0, 0), 1.0, 1e-13);
-    EXPECT_NEAR((*xl)(1, 0), 1.0, 1e-13);
+    EXPECT_NEAR(numkit::doubleElem((*xu), 0, 0), 1.0, 1e-13);
+    EXPECT_NEAR(numkit::doubleElem((*xu), 1, 0), 1.0, 1e-13);
+    EXPECT_NEAR(numkit::doubleElem((*xl), 0, 0), 1.0, 1e-13);
+    EXPECT_NEAR(numkit::doubleElem((*xl), 1, 0), 1.0, 1e-13);
     EXPECT_THROW(eval("decomposition(M, 'triangular');"), numkit::Error);
 
     // Diagonal
@@ -147,9 +148,9 @@ TEST_P(DecompositionTest, TriangularDiagonalPermutedBandedHessenberg)
     auto *xd = getVarPtr("xd");
     ASSERT_NE(xd, nullptr);
     EXPECT_EQ(evalString("dd.Type"), "diagonal");
-    EXPECT_NEAR((*xd)(0, 0), 2.0, 1e-13);
-    EXPECT_NEAR((*xd)(1, 0), 3.0, 1e-13);
-    EXPECT_NEAR((*xd)(2, 0), 2.0, 1e-13);
+    EXPECT_NEAR(numkit::doubleElem((*xd), 0, 0), 2.0, 1e-13);
+    EXPECT_NEAR(numkit::doubleElem((*xd), 1, 0), 3.0, 1e-13);
+    EXPECT_NEAR(numkit::doubleElem((*xd), 2, 0), 2.0, 1e-13);
     EXPECT_NEAR(getVar("rcd"), 0.25, 1e-13);
     EXPECT_THROW(eval("decomposition([2 1; 0 3], 'diagonal');"), numkit::Error);
 
@@ -199,10 +200,10 @@ TEST_P(DecompositionTest, QRAndCODRankDeficientAndTransposeRules)
     auto *xcod = getVarPtr("xcod");
     ASSERT_NE(xqr, nullptr);
     ASSERT_NE(xcod, nullptr);
-    EXPECT_NEAR((*xqr)(0, 0), 0.0, 1e-12);
-    EXPECT_NEAR((*xqr)(1, 0), 0.5, 1e-12);
-    EXPECT_NEAR((*xcod)(0, 0), 0.2, 1e-12);
-    EXPECT_NEAR((*xcod)(1, 0), 0.4, 1e-12);
+    EXPECT_NEAR(numkit::doubleElem((*xqr), 0, 0), 0.0, 1e-12);
+    EXPECT_NEAR(numkit::doubleElem((*xqr), 1, 0), 0.5, 1e-12);
+    EXPECT_NEAR(numkit::doubleElem((*xcod), 0, 0), 0.2, 1e-12);
+    EXPECT_NEAR(numkit::doubleElem((*xcod), 1, 0), 0.4, 1e-12);
 
     // QR transpose rules: d'\b and b/d throw, b/d' succeeds.
     eval("At = [1 2; 3 4; 5 6]; dt = decomposition(At, 'qr');");
@@ -211,8 +212,8 @@ TEST_P(DecompositionTest, QRAndCODRankDeficientAndTransposeRules)
     eval("x_qr_rt = [1 2 3] / dt';");
     auto *x_qr_rt = getVarPtr("x_qr_rt");
     ASSERT_NE(x_qr_rt, nullptr);
-    EXPECT_NEAR((*x_qr_rt)(0, 0), 0.0, 1e-12);
-    EXPECT_NEAR((*x_qr_rt)(0, 1), 0.5, 1e-12);
+    EXPECT_NEAR(numkit::doubleElem((*x_qr_rt), 0, 0), 0.0, 1e-12);
+    EXPECT_NEAR(numkit::doubleElem((*x_qr_rt), 0, 1), 0.5, 1e-12);
 
     // COD supports both d'\b and b/d.
     eval("dc = decomposition(At, 'cod');"
@@ -222,12 +223,12 @@ TEST_P(DecompositionTest, QRAndCODRankDeficientAndTransposeRules)
     auto *xc_t = getVarPtr("xc_t");
     ASSERT_NE(xc_r, nullptr);
     ASSERT_NE(xc_t, nullptr);
-    EXPECT_NEAR((*xc_r)(0, 0), 5.0 / 6.0, 1e-12);
-    EXPECT_NEAR((*xc_r)(0, 1), 1.0 / 3.0, 1e-12);
-    EXPECT_NEAR((*xc_r)(0, 2), -1.0 / 6.0, 1e-12);
-    EXPECT_NEAR((*xc_t)(0, 0), 5.0 / 6.0, 1e-12);
-    EXPECT_NEAR((*xc_t)(1, 0), 1.0 / 3.0, 1e-12);
-    EXPECT_NEAR((*xc_t)(2, 0), -1.0 / 6.0, 1e-12);
+    EXPECT_NEAR(numkit::doubleElem((*xc_r), 0, 0), 5.0 / 6.0, 1e-12);
+    EXPECT_NEAR(numkit::doubleElem((*xc_r), 0, 1), 1.0 / 3.0, 1e-12);
+    EXPECT_NEAR(numkit::doubleElem((*xc_r), 0, 2), -1.0 / 6.0, 1e-12);
+    EXPECT_NEAR(numkit::doubleElem((*xc_t), 0, 0), 5.0 / 6.0, 1e-12);
+    EXPECT_NEAR(numkit::doubleElem((*xc_t), 1, 0), 1.0 / 3.0, 1e-12);
+    EXPECT_NEAR(numkit::doubleElem((*xc_t), 2, 0), -1.0 / 6.0, 1e-12);
 
     // RankTolerance option
     eval("d_tol = decomposition([1 0; 0 1e-3], 'cod', 'RankTolerance', 1e-2);");

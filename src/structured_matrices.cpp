@@ -21,6 +21,8 @@
 #include <numkit/value/error.hpp>
 #include <numkit/value/shape_ops.hpp>
 #include <numkit/value/value.hpp>
+#include <numkit/value/subscripts.hpp>
+#include <numkit/value/transform.hpp>
 
 namespace numkit::linalg {
 
@@ -60,7 +62,7 @@ inline Value trilTriuImpl(const Value &x, keel::i32 k, bool isLower, const char 
         return isLower ? numkit::sparseTril(x, k, mr) : numkit::sparseTriu(x, k, mr);
 
     const keel::usize R = dd.rows(), C = dd.cols();
-    return Value::transformByElemWidthToDims(x, dd, mr, [&](auto src, auto dst) {
+    return transformByElemWidthToDims(x, dd, mr, [&](auto src, auto dst) {
         using Elem = typename decltype(src)::ValueType;
         if (isLower)
             keel::linalg::tril_bytes_2d(src.data(), dst.data(), R, C, keel::as<keel::i64>(k), sizeof(Elem));
@@ -88,14 +90,14 @@ Value convertDenseBlkdiagBlock(const Value &v, ValueType targetType, keel::Alloc
     if (v.type() == targetType) return v;
     if (targetType == ValueType::COMPLEX) {
         Value tmp = v.isComplex() ? v : numkit::cast(v, "double", mr);
-        if (!tmp.isComplex()) tmp.promoteToComplex(mr);
+        if (!tmp.isComplex()) promoteToComplex(tmp, mr);
         return tmp;
     }
     if (targetType == ValueType::COMPLEX_SINGLE) {
         if (v.type() == ValueType::COMPLEX)
             return numkit::narrowDoubleToSingle(v, mr);
         Value tmp = numkit::cast(v, "double", mr);
-        if (!tmp.isComplex()) tmp.promoteToComplex(mr);
+        if (!tmp.isComplex()) promoteToComplex(tmp, mr);
         return numkit::narrowDoubleToSingle(tmp, mr);
     }
     return numkit::cast(v, mtypeName(targetType), mr);
@@ -184,14 +186,14 @@ Value diag(const Value &x, keel::i32 k, keel::Allocator *mr)
     if (x.dims().isVector()) {
         const keel::usize n = x.numel();
         const keel::usize m = n + ak;
-        return Value::transformByElemWidthToDims(x, Dims(m, m), mr, [&](auto src, auto dst) {
+        return transformByElemWidthToDims(x, Dims(m, m), mr, [&](auto src, auto dst) {
             using Elem = typename decltype(src)::ValueType;
             keel::linalg::diag_from_vec<Elem>(
                 src, k, keel::MutMatRef<Elem>(dst, m, m));
         });
     }
     const keel::usize len = keel::linalg::diag_length(R, C, k);
-    return Value::transformByElemWidthToDims(x, Dims(len, 1u), mr, [&](auto src, auto dst) {
+    return transformByElemWidthToDims(x, Dims(len, 1u), mr, [&](auto src, auto dst) {
         using Elem = typename decltype(src)::ValueType;
         keel::linalg::diag_extract<Elem>(
             keel::MatRef<Elem>(src, R, C), k, dst);
@@ -287,7 +289,7 @@ Value blkdiag(keel::ArrayRef<Value> matrices, keel::Allocator *mr)
             keel::iota(rowIdx, rowOff);
             keel::iota(colIdx, colOff);
             Value converted = convertDenseBlkdiagBlock(v, targetType, scratch.allocator());
-            out.indexSet2D(rowIdx.data(), R, colIdx.data(), C, converted);
+            indexSet2D(out, rowIdx.data(), R, colIdx.data(), C, converted);
         }
         rowOff += R;
         colOff += C;
@@ -423,9 +425,9 @@ Value hadamard(const Value &n, const Value &classname, keel::Allocator *mr)
     cls.to_ascii_lower_in_place();
     if (cls == "double") return m;
     if (cls == "single") return numkit::narrowDoubleToSingle(m, mr);
-    if (cls == "int8")   return Value::convertSaturateRound(m, ValueType::INT8, mr);
-    if (cls == "int16")  return Value::convertSaturateRound(m, ValueType::INT16, mr);
-    if (cls == "int32")  return Value::convertSaturateRound(m, ValueType::INT32, mr);
+    if (cls == "int8")   return convertSaturateRound(m, ValueType::INT8, mr);
+    if (cls == "int16")  return convertSaturateRound(m, ValueType::INT16, mr);
+    if (cls == "int32")  return convertSaturateRound(m, ValueType::INT32, mr);
     throw Error("hadamard: classname must be 'double', 'single', 'int8', 'int16', or 'int32'",
                 0, 0, "hadamard", "", "numkit:hadamard:invalidClass");
 }

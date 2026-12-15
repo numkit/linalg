@@ -18,6 +18,7 @@
 #include <numkit/value/argcheck.hpp>
 #include <numkit/value/error.hpp>
 #include <numkit/value/value.hpp>
+#include <numkit/value/value_factory.hpp>
 
 namespace numkit::linalg {
 
@@ -37,7 +38,7 @@ Value funm_eval(const Value &A, keel::FunctionRef<keel::c64(keel::c64)> f, keel:
     Value Aw = numkit::widenSingleToDouble(A, mr);
     keel::ArenaTemp scratch = keel::get_scratch(mr);
 
-    auto out = Value::complexMatrix(n, n, mr);
+    auto out = createComplexMatrix(n, n, mr);
     if (!keel::linalg::funm(
             Aw.viewMatComplex(scratch),
             f,
@@ -80,7 +81,7 @@ Value expm(const Value &a, keel::Allocator *mr)
     Value Aw = numkit::widenSingleToDouble(a, mr);
 
     if (Aw.isComplex()) {
-        auto out = Value::complexMatrix(n, n, mr);
+        auto out = createComplexMatrix(n, n, mr);
         if (!keel::linalg::expm(
                 keel::MatRef<keel::c64>({Aw.complexData(), n * n}, n, n),
                 keel::MutMatRef<keel::c64>({out.complexDataMut(), n * n}, n, n),
@@ -134,7 +135,7 @@ Value sqrtmSingleOut(const Value &a, keel::Allocator *mr)
     Value Aw = numkit::widenSingleToDouble(a, mr);
     keel::ArenaTemp scratch = keel::get_scratch(mr);
 
-    auto out = Value::complexMatrix(n, n, mr);
+    auto out = createComplexMatrix(n, n, mr);
     if (!keel::linalg::sqrtm(
             Aw.viewMatComplex(scratch),
             keel::MutMatRef<keel::c64>({out.complexDataMut(), n * n}, n, n),
@@ -171,7 +172,7 @@ Value logmSingleOut(const Value &a, keel::Allocator *mr)
     Value Aw = numkit::widenSingleToDouble(a, mr);
     keel::ArenaTemp scratch = keel::get_scratch(mr);
 
-    auto out = Value::complexMatrix(n, n, mr);
+    auto out = createComplexMatrix(n, n, mr);
     if (!keel::linalg::logm(
             Aw.viewMatComplex(scratch),
             keel::MutMatRef<keel::c64>({out.complexDataMut(), n * n}, n, n),
@@ -240,7 +241,7 @@ Value sylvester(const Value &a, const Value &b, const Value &c, keel::Allocator 
     const Value Bw = numkit::widenSingleToDouble(b, mr);
     const Value Cw = numkit::widenSingleToDouble(c, mr);
 
-    auto out = Value::complexMatrix(m, n, mr);
+    auto out = createComplexMatrix(m, n, mr);
     if (!keel::linalg::sylvester(
             Aw.viewMatComplex(scratch),
             Bw.viewMatComplex(scratch),
@@ -285,7 +286,7 @@ Value expmv(const Value &t, const Value &a, const Value &v, keel::Allocator *mr)
             && vt != ValueType::CHAR && !isIntegerType(vt))
             throw Error(keel::format("expmv: input 3 (v) must be a numeric, logical or"
                                      " char vector (got a {} {} array).",
-                                     v.shapeString(), mtypeName(vt)),
+                                     v.dims().toString(), mtypeName(vt)),
                         0, 0, "expmv", "", "numkit:expmv:inputType");
     }
     if (a.dims().ndim() != 2)

@@ -16,6 +16,7 @@
 #include <numkit/value/argcheck.hpp>
 #include <numkit/value/error.hpp>
 #include <numkit/value/value.hpp>
+#include <numkit/value/value_factory.hpp>
 
 namespace numkit::linalg {
 
@@ -44,7 +45,7 @@ Value lsqminnorm_impl(const Value &A, const Value &B, bool have_tol, keel::f64 t
         keel::ArenaTemp scratch = keel::get_scratch(mr);
         const auto apc = Ap.viewComplex(scratch);
         const auto bwc = Bw.viewComplex(scratch);
-        Value out = Value::complexMatrix(N, nrhs, mr);
+        Value out = createComplexMatrix(N, nrhs, mr);
         if (N > 0 && M > 0 && nrhs > 0) {
             keel::linalg::blas::gemm(
                 keel::linalg::MatrixTranspose::NoTrans,
@@ -148,7 +149,7 @@ void linsolve(const Value &a, const Value &b, const Value &opts,
         if (wantSingle) {
             auto av = Aw.viewComplexSingle(scratch);
             auto bv = b.viewComplexSingle(scratch);
-            Value out = Value::complexSingleMatrixUninit(n, nrhs, mr);
+            Value out = createComplexSingleMatrixUninit(n, nrhs, mr);
             if (!keel::linalg::lapack::la_solve(m, n, nrhs, av.data(), m, bv.data(), m,
                                                 out.complexSingleDataMut(), n, scratch.allocator())) {
                 throw Error("linsolve: A is singular or rank-deficient",
@@ -158,7 +159,7 @@ void linsolve(const Value &a, const Value &b, const Value &opts,
         } else {
             keel::Array<keel::c64> A_buf = Aw.toComplexArray(scratch.allocator());
             keel::Array<keel::c64> B_buf = b.toComplexArray(scratch.allocator());
-            Value out = Value::complexMatrixUninit(n, nrhs, mr);
+            Value out = createComplexMatrixUninit(n, nrhs, mr);
             if (!keel::linalg::lapack::la_solve(m, n, nrhs, A_buf.data(), m, B_buf.data(), m,
                                                 out.complexDataMut(), n, scratch.allocator())) {
                 throw Error("linsolve: A is singular or rank-deficient",

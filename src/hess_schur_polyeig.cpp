@@ -19,6 +19,8 @@
 #include <numkit/value/argcheck.hpp>
 #include <numkit/value/error.hpp>
 #include <numkit/value/value.hpp>
+#include <numkit/value/tensor_ops.hpp>
+#include <numkit/value/value_factory.hpp>
 
 namespace numkit::linalg {
 
@@ -43,8 +45,8 @@ keel::Tuple<Value, Value> hess_impl(const Value &A, keel::Allocator *mr)
     }
     Value Aw = numkit::widenSingleToDouble(A, mr);
     if (Aw.isComplex()) {
-        auto Hout = Value::complexMatrix(n, n, mr);
-        auto Pout = Value::complexMatrix(n, n, mr);
+        auto Hout = createComplexMatrix(n, n, mr);
+        auto Pout = createComplexMatrix(n, n, mr);
         keel::copy(Aw.complexData(), Aw.complexData() + n * n, Hout.complexDataMut());
         keel::discard(keel::linalg::hess_reduce(
             keel::MutMatRef<keel::c64>({Hout.complexDataMut(), n * n}, n, n),
@@ -87,7 +89,7 @@ Value buildCompanionFromCoeffs(const Value &a0, const Value &a1, keel::ArrayRef<
     const Value &ak = (kOut == 1u) ? a1 : tail[kOut - 2u];
     Value akInv = numkit::widenSingleToDouble(inv(numkit::widenSingleToDouble(ak, mr), mr), mr);
     if (anyComplex) {
-        Value L = Value::complexMatrix(N, N, mr);
+        Value L = createComplexMatrix(N, N, mr);
         keel::linalg::polyeig_build_companion(
             cpxPacked.as_ref(), nOut, kOut, akInv.viewMatComplex(scratch),
             keel::MutMatRef<keel::c64>({L.complexDataMut(), N * N}, N, N));
@@ -141,8 +143,8 @@ schur_general_ex(const Value &A, bool forceComplex, keel::Allocator *mr)
     Value Aw = numkit::widenSingleToDouble(A, mr);
     if (Aw.isComplex() || forceComplex) {
         keel::ArenaTemp scratch = keel::get_scratch(mr);
-        auto U = Value::complexMatrix(n, n, mr);
-        auto T = Value::complexMatrix(n, n, mr);
+        auto U = createComplexMatrix(n, n, mr);
+        auto T = createComplexMatrix(n, n, mr);
         if (!keel::linalg::schur_complex(
                 Aw.viewMatComplex(scratch),
                 keel::MutMatRef<keel::c64>({U.complexDataMut(), n * n}, n, n),
@@ -250,8 +252,8 @@ void polyeig(const Value &a0, const Value &a1, keel::ArrayRef<Value> higher_coef
     auto [V_big, D_big] = detail::eig_general_VD(L, mr);
     if (V_big.isComplex() || D_big.isComplex()) {
         keel::ArenaTemp scratch = keel::get_scratch(mr);
-        Value V = Value::complexMatrix(n, N, mr);
-        Value e = Value::complexMatrix(N, 1, mr);
+        Value V = createComplexMatrix(n, N, mr);
+        Value e = createComplexMatrix(N, 1, mr);
         keel::linalg::polyeig_extract_ve(
             V_big.viewMatComplex(scratch), D_big.viewMatComplex(scratch), n,
             keel::MutMatRef<keel::c64>({V.complexDataMut(), n * N}, n, N),
@@ -300,9 +302,9 @@ Value ordeig(const Value &t, const Value &b, keel::Allocator *mr)
             return Value::matrix(0, 1, wantSingle ? ValueType::SINGLE : ValueType::DOUBLE, mr);
         keel::ArenaTemp scratch = keel::get_scratch(mr);
         if (t.isComplex() || b.isComplex()) {
-            const keel::ArrayRef<keel::c64> dt = t.diagCol(scratch.allocator()).viewComplex(scratch);
-            const keel::ArrayRef<keel::c64> db = b.diagCol(scratch.allocator()).viewComplex(scratch);
-            Value out = Value::complexMatrix(n, 1, mr);
+            const keel::ArrayRef<keel::c64> dt = diagCol(t, scratch.allocator()).viewComplex(scratch);
+            const keel::ArrayRef<keel::c64> db = diagCol(b, scratch.allocator()).viewComplex(scratch);
+            Value out = createComplexMatrix(n, 1, mr);
             keel::c64 *od = out.complexDataMut();
             keel::Array<keel::usize> idx(n, scratch.allocator());
             keel::iota(idx.as_mut_ref(), keel::usize{0});
@@ -313,13 +315,13 @@ Value ordeig(const Value &t, const Value &b, keel::Allocator *mr)
         }
         Value Tw = numkit::widenSingleToDouble(t, scratch.allocator());
         Value Bw = numkit::widenSingleToDouble(b, scratch.allocator());
-        Value Zeye = Value::eye(n, ValueType::DOUBLE, scratch.allocator());
-        Value Vdum = Value::complexMatrix(n, n, scratch.allocator());
+        Value Zeye = createEye(n, ValueType::DOUBLE, scratch.allocator());
+        Value Vdum = createComplexMatrix(n, n, scratch.allocator());
         keel::Array<keel::c64> evals(n, scratch.allocator());
         keel::linalg::lapack::qz_real_eigenvectors(
             n, Tw.doubleData(), n, Bw.doubleData(), n, Zeye.doubleData(), n,
             Vdum.complexDataMut(), n, evals.data(), scratch.allocator());
-        Value out = Value::fromBuffer(Dims{n, 1}, evals.as_ref(), ValueType::COMPLEX, mr);
+        Value out = fromBuffer(Dims{n, 1}, evals.as_ref(), ValueType::COMPLEX, mr);
         return numkit::narrowDoubleToSingleIf(numkit::narrowComplexIfReal(out, mr), wantSingle, mr);
     }
 
@@ -327,7 +329,7 @@ Value ordeig(const Value &t, const Value &b, keel::Allocator *mr)
         return Value::matrix(0, 1, t.type(), mr);
 
     if (t.isComplex())
-        return numkit::narrowComplexIfReal(t.diagCol(mr), mr);
+        return numkit::narrowComplexIfReal(diagCol(t, mr), mr);
 
     const bool wantSingle = (t.type() == ValueType::SINGLE);
     Value Tw = numkit::widenSingleToDouble(t, mr);
@@ -337,7 +339,7 @@ Value ordeig(const Value &t, const Value &b, keel::Allocator *mr)
         {{Tw.doubleData(), n * n}, n, n}, out_complex.as_mut_ref(), 1e-14);
 
     if (any_complex)
-        return Value::fromBuffer(Dims{n, 1}, out_complex.as_ref(), ValueType::COMPLEX, mr);
+        return fromBuffer(Dims{n, 1}, out_complex.as_ref(), ValueType::COMPLEX, mr);
     auto out = Value::matrixUninit(n, 1, ValueType::DOUBLE, mr);
     keel::vmath::real(out_complex.data(), out.doubleDataMut(), n);
     return numkit::narrowDoubleToSingleIf(out, wantSingle, mr);

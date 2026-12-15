@@ -18,6 +18,8 @@
 #include <numkit/value/argcheck.hpp>
 #include <numkit/value/error.hpp>
 #include <numkit/value/value.hpp>
+#include <numkit/value/tensor_ops.hpp>
+#include <numkit/value/value_factory.hpp>
 
 namespace numkit::linalg {
 
@@ -85,7 +87,7 @@ void ldl(const Value &a, const Value &opt1, const Value &opt2,
                         "Bunch-Kaufman pivoting; not supported in v1)",
                         0, 0, "ldl", "", "numkit:ldl:NeedsBKPivoting");
 
-        Value L = Value::complexMatrix(n, n, mr);
+        Value L = createComplexMatrix(n, n, mr);
         keel::c64 *Ld = L.complexDataMut();
         if (upper_form) {
             keel::linalg::ldl_lower_to_upper(
@@ -95,10 +97,10 @@ void ldl(const Value &a, const Value &opt1, const Value &opt2,
             keel::copy(L_buf.begin(), L_buf.end(), Ld);
         }
 
-        Value D = Value::fromDiag(D_buf.as_ref(), n, n, ValueType::COMPLEX, mr);
+        Value D = fromDiag(D_buf.as_ref(), n, n, ValueType::COMPLEX, mr);
         Value P = p_as_vector
-            ? Value::colonRange(1.0, keel::as<keel::f64>(n), mr)
-            : numkit::narrowDoubleToSingleIf(Value::eye(n, ValueType::DOUBLE, mr), wantSingle, mr);
+            ? colonRange(1.0, keel::as<keel::f64>(n), mr)
+            : numkit::narrowDoubleToSingleIf(createEye(n, ValueType::DOUBLE, mr), wantSingle, mr);
         emit(numkit::narrowDoubleToSingleIf(numkit::narrowComplexIfReal(L, mr), wantSingle, mr),
              numkit::narrowDoubleToSingleIf(numkit::narrowComplexIfReal(D, mr), wantSingle, mr),
              keel::move(P));
@@ -126,10 +128,10 @@ void ldl(const Value &a, const Value &opt1, const Value &opt2,
         keel::copy(L_buf.begin(), L_buf.end(), Ld);
     }
 
-    Value D = Value::fromDiag(D_buf.as_ref(), mr);
+    Value D = fromDiag(D_buf.as_ref(), mr);
     Value P = p_as_vector
-        ? Value::colonRange(1.0, keel::as<keel::f64>(n), mr)
-        : numkit::narrowDoubleToSingleIf(Value::eye(n, ValueType::DOUBLE, mr), wantSingle, mr);
+        ? colonRange(1.0, keel::as<keel::f64>(n), mr)
+        : numkit::narrowDoubleToSingleIf(createEye(n, ValueType::DOUBLE, mr), wantSingle, mr);
     emit(numkit::narrowDoubleToSingleIf(L, wantSingle, mr),
          numkit::narrowDoubleToSingleIf(D, wantSingle, mr),
          keel::move(P));

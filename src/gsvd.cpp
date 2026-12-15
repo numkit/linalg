@@ -14,6 +14,8 @@
 #include <numkit/value/argcheck.hpp>
 #include <numkit/value/error.hpp>
 #include <numkit/value/value.hpp>
+#include <numkit/value/tensor_ops.hpp>
+#include <numkit/value/value_factory.hpp>
 
 namespace numkit::linalg {
 
@@ -102,21 +104,21 @@ void gsvd_full_impl(const Value &A, const Value &B, bool econ, keel::MutArrayRef
     auto S_out = Value::matrix(p, n, ValueType::DOUBLE, mr);
     auto sliceEcon = [&](Value U, Value V, Value X, Value Cval, Value Sval) {
         if (econ && m > n) {
-            U = U.sliceCols(0u, n, mr);
-            Cval = Cval.sliceBlock(n, n, mr);
+            U = sliceCols(U, 0u, n, mr);
+            Cval = sliceBlock(Cval, n, n, mr);
         }
         if (econ && p > n) {
-            V = V.sliceCols(0u, n, mr);
-            Sval = Sval.sliceBlock(n, n, mr);
+            V = sliceCols(V, 0u, n, mr);
+            Sval = sliceBlock(Sval, n, n, mr);
         }
         emit(keel::move(U), keel::move(V), keel::move(X), keel::move(Cval), keel::move(Sval));
     };
 
     if (Ac.isComplex() || Bc.isComplex()) {
         keel::ArenaTemp scratch = keel::get_scratch(mr);
-        auto U = Value::complexMatrix(m, m, mr);
-        auto V = Value::complexMatrix(p, p, mr);
-        auto X = Value::complexMatrix(n, n, mr);
+        auto U = createComplexMatrix(m, m, mr);
+        auto V = createComplexMatrix(p, p, mr);
+        auto X = createComplexMatrix(n, n, mr);
         keel::discard(keel::linalg::gsvd_full(
             Ac.viewMatComplex(scratch),
             Bc.viewMatComplex(scratch),

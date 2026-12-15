@@ -23,6 +23,7 @@
 #include <numkit/value/error.hpp>
 #include <numkit/value/tensor_dispatch.hpp>
 #include <numkit/value/value.hpp>
+#include <numkit/value/value_factory.hpp>
 
 namespace numkit::linalg {
 
@@ -60,7 +61,7 @@ template <typename T>
 Value squareSolve(const T *aPtr, const T *bPtr, keel::usize n, keel::usize k,
                   ValueType /*outType*/, keel::Allocator *mr, keel::ArenaTemp &arena)
 {
-    Value x = Value::matrixUninitTyped<T>(n, k, mr);
+    Value x = createMatrixUninitTyped<T>(n, k, mr);
     if (n == 0u || k == 0u)
         return x;
     keel::linalg::lapack::la_solve_square_ieee<T>(
@@ -113,7 +114,7 @@ Value matrixSolve(const Value &a, const Value &b, const char *opname, keel::Allo
                 Value x = squareSolve<keel::c32>(av.data(), bv.data(), n, k, ValueType::COMPLEX_SINGLE, mr, arena);
                 return demoteRealIfNearlyZeroImag(x, mr);
             }
-            Value x = Value::complexSingleMatrixUninit(n, k, mr);
+            Value x = createComplexSingleMatrixUninit(n, k, mr);
             if (!keel::linalg::lapack::la_solve(m, n, k, av.data(), m, bv.data(), m,
                                                 x.complexSingleDataMut(), n, arena.allocator())) {
                 throw Error(keel::format("{}: matrix is singular or rank-deficient", opname),
@@ -128,7 +129,7 @@ Value matrixSolve(const Value &a, const Value &b, const char *opname, keel::Allo
             Value x = squareSolve<keel::c64>(av.data(), bv.data(), n, k, ValueType::COMPLEX, mr, arena);
             return demoteRealIfNearlyZeroImag(x, mr);
         }
-        Value x = Value::complexMatrixUninit(n, k, mr);
+        Value x = createComplexMatrixUninit(n, k, mr);
         if (!keel::linalg::lapack::la_solve(m, n, k, av.data(), m, bv.data(), m,
                                             x.complexDataMut(), n, arena.allocator())) {
             throw Error(keel::format("{}: matrix is singular or rank-deficient", opname),
@@ -273,7 +274,7 @@ Value mtimesTransposed(const Value &a, keel::u8 transA, const Value &b, keel::u8
         if (outSingle) {
             const keel::ArrayRef<keel::c32> av = a.viewComplexSingle(scratch);
             const keel::ArrayRef<keel::c32> bv = b.viewComplexSingle(scratch);
-            auto r = Value::complexSingleMatrixUninit(M, N, p);
+            auto r = createComplexSingleMatrixUninit(M, N, p);
             keel::linalg::blas::gemm<keel::c32>(toBlasTransCx(transA), toBlasTransCx(transB),
                                                 M, N, K,
                                                 keel::c32(1.0f, 0.0f), av.data(), aR,
@@ -285,7 +286,7 @@ Value mtimesTransposed(const Value &a, keel::u8 transA, const Value &b, keel::u8
         }
         const keel::ArrayRef<keel::c64> av = a.viewComplex(scratch);
         const keel::ArrayRef<keel::c64> bv = b.viewComplex(scratch);
-        auto r = Value::complexMatrixUninit(M, N, p);
+        auto r = createComplexMatrixUninit(M, N, p);
         keel::linalg::blas::gemm<keel::c64>(toBlasTransCx(transA), toBlasTransCx(transB),
                                             M, N, K,
                                             keel::c64(1.0, 0.0), av.data(), aR,
@@ -566,7 +567,7 @@ Value mpower(const Value &a, const Value &b, keel::Allocator *mr)
             const bool wantSingle = detail::isSingleFloat(a) || detail::isSingleFloat(b);
             keel::ArenaTemp scratch = keel::get_scratch(p);
             if (a.isComplex()) {
-                Value out = Value::complexMatrixUninit(r, r, p);
+                Value out = createComplexMatrixUninit(r, r, p);
                 const keel::Error err = keel::linalg::matpow_int(
                     a.viewMatComplex(scratch), n,
                     keel::MutMatRef<keel::c64>({out.complexDataMut(), r * r}, r, r),
@@ -650,7 +651,7 @@ Value mpower(const Value &a, const Value &b, keel::Allocator *mr)
                 return numkit::narrowDoubleToSingleIf(out, outSingle, p);
             }
         }
-        Value out = Value::complexMatrixUninit(n, n, p);
+        Value out = createComplexMatrixUninit(n, n, p);
         const keel::Error err = keel::linalg::scalar_matpow(
             a.toComplex(), b.viewMatComplex(scratch),
             keel::MutMatRef<keel::c64>({out.complexDataMut(), n * n}, n, n),

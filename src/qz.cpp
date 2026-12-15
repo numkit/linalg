@@ -15,6 +15,7 @@
 #include <numkit/value/argcheck.hpp>
 #include <numkit/value/error.hpp>
 #include <numkit/value/value.hpp>
+#include <numkit/value/value_factory.hpp>
 
 namespace numkit::linalg {
 
@@ -73,7 +74,7 @@ void qz(const Value &a, const Value &b, const Value &flag,
             throw Error("qz: QZ iteration failed to converge", 0, 0, "qz", "", "numkit:qz:noConverge");
         }
         if (outs.size() >= 5u) {
-            auto V_out = Value::complexMatrix(n, n, mr);
+            auto V_out = createComplexMatrix(n, n, mr);
             keel::Array<keel::c64> evals(n, scratch.allocator());
             keel::linalg::lapack::qz_real_eigenvectors(
                 n, AA_out.doubleData(), n, BB_out.doubleData(), n, Z_out.doubleData(), n,
@@ -81,7 +82,7 @@ void qz(const Value &a, const Value &b, const Value &flag,
             outs[4] = numkit::narrowDoubleToSingleIf(numkit::narrowComplexIfReal(V_out, mr), wantSingle, mr);
         }
         if (outs.size() >= 6u) {
-            auto W_out = Value::complexMatrix(n, n, mr);
+            auto W_out = createComplexMatrix(n, n, mr);
             keel::discard(keel::linalg::qz_complex_left_eigenvectors(
                 AA_out.viewMatComplex(scratch),
                 BB_out.viewMatComplex(scratch),
@@ -100,10 +101,10 @@ void qz(const Value &a, const Value &b, const Value &flag,
     auto Av = a.viewComplex(scratch);
     auto Bv = b.viewComplex(scratch);
 
-    auto AA_out = Value::complexMatrix(n, n, mr);
-    auto BB_out = Value::complexMatrix(n, n, mr);
-    auto Q_out  = Value::complexMatrix(n, n, mr);
-    auto Z_out  = Value::complexMatrix(n, n, mr);
+    auto AA_out = createComplexMatrix(n, n, mr);
+    auto BB_out = createComplexMatrix(n, n, mr);
+    auto Q_out  = createComplexMatrix(n, n, mr);
+    auto Z_out  = createComplexMatrix(n, n, mr);
 
     if (!keel::linalg::qz_complex(
             keel::MatRef<keel::c64>(Av, n, n),
@@ -117,7 +118,7 @@ void qz(const Value &a, const Value &b, const Value &flag,
     }
 
     if (outs.size() >= 5u) {
-        auto V_out = Value::complexMatrix(n, n, mr);
+        auto V_out = createComplexMatrix(n, n, mr);
         keel::Array<keel::c64> evals(n, scratch.allocator());
         keel::discard(keel::linalg::qz_complex_eigenvectors(
             keel::MatRef<keel::c64>({AA_out.complexData(), n * n}, n, n),
@@ -129,7 +130,7 @@ void qz(const Value &a, const Value &b, const Value &flag,
         outs[4] = numkit::narrowDoubleToSingleIf(numkit::narrowComplexIfReal(V_out, mr), wantSingle, mr);
     }
     if (outs.size() >= 6u) {
-        auto W_out = Value::complexMatrix(n, n, mr);
+        auto W_out = createComplexMatrix(n, n, mr);
         keel::discard(keel::linalg::qz_complex_left_eigenvectors(
             keel::MatRef<keel::c64>({AA_out.complexData(), n * n}, n, n),
             keel::MatRef<keel::c64>({BB_out.complexData(), n * n}, n, n),

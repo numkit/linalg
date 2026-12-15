@@ -16,6 +16,7 @@
 #include <numkit/value/argcheck.hpp>
 #include <numkit/value/value.hpp>
 #include <numkit/value/error.hpp>
+#include <numkit/value/value_factory.hpp>
 
 
 namespace numkit::linalg {
@@ -56,7 +57,7 @@ void rref(const Value &a, const Value &tol, keel::MutArrayRef<Value> outs, keel:
     keel::Array<keel::usize> piv_cols(keel::min(M, N), scratch.allocator());
 
     if (Aw.isComplex()) {
-        Value R = Value::complexMatrix(M, N, mr);
+        Value R = createComplexMatrix(M, N, mr);
         keel::copy(Aw.complexData(), Aw.complexData() + M * N, R.complexDataMut());
         const keel::f64 cutoff = have_tol ? tol_user
             : (wantSingle ? single_rref_default_tol(R.complexData(), M, N) : -1.0);
@@ -70,7 +71,7 @@ void rref(const Value &a, const Value &tol, keel::MutArrayRef<Value> outs, keel:
         if (outs.size() >= 2u) {
             outs[1] = (rankVal == 0u)
                 ? Value::matrix(0u, 0u, ValueType::DOUBLE, mr)
-                : Value::fromIndices0Based(piv_cols.as_ref().slice(0u, rankVal), /*asRow=*/true, mr);
+                : fromIndices0Based(piv_cols.as_ref().slice(0u, rankVal), /*asRow=*/true, mr);
         }
         return;
     }
@@ -89,7 +90,7 @@ void rref(const Value &a, const Value &tol, keel::MutArrayRef<Value> outs, keel:
     if (outs.size() >= 2u) {
         outs[1] = (rankVal == 0u)
             ? Value::matrix(0u, 0u, ValueType::DOUBLE, mr)
-            : Value::fromIndices0Based(piv_cols.as_ref().slice(0u, rankVal), /*asRow=*/true, mr);
+            : fromIndices0Based(piv_cols.as_ref().slice(0u, rankVal), /*asRow=*/true, mr);
     }
 }
 

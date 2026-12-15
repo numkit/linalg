@@ -21,6 +21,7 @@
 #include <numkit/value/argcheck.hpp>
 #include <numkit/value/error.hpp>
 #include <numkit/value/value.hpp>
+#include <numkit/value/value_factory.hpp>
 
 namespace numkit::linalg {
 
@@ -32,7 +33,7 @@ Value buildDiagRect(const typename keel::linalg::ScalarTraits<T>::RealType *sigm
                     keel::Allocator *mr)
 {
     using R = typename keel::linalg::ScalarTraits<T>::RealType;
-    Value S = Value::matrixTyped<R>(rows, cols, mr);
+    Value S = createMatrixTyped<R>(rows, cols, mr);
     R *sd = S.dataMut<R>();
     for (keel::usize i = 0u; i < k; ++i) {
         sd[i + i * rows] = sigma[i];
@@ -64,8 +65,8 @@ lu_decompose_impl(const Value &A, keel::i32 permMode, keel::Allocator *mr)
         keel::discard(keel::linalg::lu_factor_general(luRef, pivRef));
     }
 
-    Value Lout = Value::matrixTyped<T>(m, k, mr);
-    Value Uout = Value::matrixTyped<T>(k, n, mr);
+    Value Lout = createMatrixTyped<T>(m, k, mr);
+    Value Uout = createMatrixTyped<T>(k, n, mr);
     T *Lptr = Lout.dataMut<T>();
     T *Uptr = Uout.dataMut<T>();
 
@@ -116,7 +117,7 @@ lu_decompose_impl(const Value &A, keel::i32 permMode, keel::Allocator *mr)
     }
 
     using PReal = typename keel::linalg::ScalarTraits<T>::RealType;
-    Value Pout = Value::matrixTyped<PReal>(m, m, mr);
+    Value Pout = createMatrixTyped<PReal>(m, m, mr);
     PReal *Pptr = Pout.dataMut<PReal>();
     for (keel::usize i = 0u; i < m; ++i) {
         Pptr[i + perm[i] * m] = PReal(1);
@@ -134,7 +135,7 @@ Value lu_combined_impl(const Value &A, keel::Allocator *mr)
     const keel::usize k = keel::min(m, n);
     keel::ArenaTemp scratch = keel::get_scratch(mr);
     keel::Array<keel::i32> piv(keel::max<keel::usize>(k, 1u), scratch.allocator());
-    Value out = Value::matrixUninitTyped<T>(m, n, mr);
+    Value out = createMatrixUninitTyped<T>(m, n, mr);
     T *LU = out.dataMut<T>();
     const T *src = A.data<T>();
     keel::copy(src, src + m * n, LU);
@@ -155,8 +156,8 @@ template <typename T>
 keel::Tuple<Value, Value> qr_decompose_typed(const Value &A, keel::usize m, keel::usize n,
                                              keel::Allocator *mr)
 {
-    auto Q = Value::matrixTyped<T>(m, m, mr);
-    auto R = Value::matrixTyped<T>(m, n, mr);
+    auto Q = createMatrixTyped<T>(m, m, mr);
+    auto R = createMatrixTyped<T>(m, n, mr);
     keel::discard(keel::linalg::qr_householder(
         keel::MatRef<T>({A.data<T>(), m * n}, m, n),
         keel::MutMatRef<T>({Q.dataMut<T>(), m * m}, m, m),
@@ -168,7 +169,7 @@ keel::Tuple<Value, Value> qr_decompose_typed(const Value &A, keel::usize m, keel
 template <typename T>
 Value qr_R_only_typed(const Value &A, keel::usize m, keel::usize n, keel::Allocator *mr)
 {
-    auto R = Value::matrixTyped<T>(m, n, mr);
+    auto R = createMatrixTyped<T>(m, n, mr);
     keel::discard(keel::linalg::qr_householder(
         keel::MatRef<T>({A.data<T>(), m * n}, m, n),
         keel::MutMatRef<T>{},
@@ -181,8 +182,8 @@ template <typename T>
 keel::Tuple<Value, Value> qr_pivoted_typed(const Value &A, keel::usize m, keel::usize n,
                                            keel::Array<keel::usize> &perm, keel::Allocator *mr)
 {
-    auto Q = Value::matrixTyped<T>(m, m, mr);
-    auto R = Value::matrixTyped<T>(m, n, mr);
+    auto Q = createMatrixTyped<T>(m, m, mr);
+    auto R = createMatrixTyped<T>(m, n, mr);
     keel::discard(keel::linalg::qr_pivoted(
         keel::MatRef<T>({A.data<T>(), m * n}, m, n),
         keel::MutMatRef<T>({Q.dataMut<T>(), m * m}, m, m),
@@ -207,8 +208,8 @@ svd_decompose_typed(const Value &A, keel::usize m, keel::usize n, keel::linalg::
     keel::copy_n(A.data<T>(), m * n, aWork.data());
     keel::Array<R> sigma(k, R(0), scratch.allocator());
 
-    Value Uout = Value::matrixUninitTyped<T>(m, uc, mr);
-    Value Vout = Value::matrixUninitTyped<T>(n, vc, mr);
+    Value Uout = createMatrixUninitTyped<T>(m, uc, mr);
+    Value Vout = createMatrixUninitTyped<T>(n, vc, mr);
     keel::discard(keel::linalg::lapack::svd<T>(
         job, m, n, aWork.data(), m, sigma.data(),
         Uout.dataMut<T>(), m, Vout.dataMut<T>(), n, scratch.allocator()));
@@ -230,7 +231,7 @@ Value svd_values_typed(const Value &A, keel::usize m, keel::usize n, keel::Alloc
     auto aWork = scratch.alloc_slice<T>(m * n);
     keel::copy_n(A.data<T>(), m * n, aWork.data());
 
-    Value sout = Value::matrixUninitTyped<R>(k, 1u, mr);
+    Value sout = createMatrixUninitTyped<R>(k, 1u, mr);
     keel::discard(keel::linalg::lapack::svd<T>(
         keel::linalg::SvdJob::None, m, n, aWork.data(), m,
         sout.dataMut<R>(), nullptr, m, nullptr, n, scratch.allocator()));
@@ -242,7 +243,7 @@ void chol_typed(const Value &a, keel::usize n, bool lower, keel::MutArrayRef<Val
                 keel::Allocator *mr)
 {
     const T *src = a.data<T>();
-    Value R = Value::matrixUninitTyped<T>(n, n, mr);
+    Value R = createMatrixUninitTyped<T>(n, n, mr);
     T *dst = R.dataMut<T>();
 
     if constexpr (keel::IsSame<T, keel::c32> || keel::IsSame<T, keel::c64>) {
@@ -254,7 +255,7 @@ void chol_typed(const Value &a, keel::usize n, bool lower, keel::MutArrayRef<Val
                     throw Error("chol: matrix is not positive-definite",
                                 0, 0, "chol", "", "numkit:chol:notPosDef");
                 const keel::usize k = col;
-                Value sub = (k > 0u) ? Value::matrixTyped<T>(k, k, mr) : Value::matrixTyped<T>(0u, 0u, mr);
+                Value sub = (k > 0u) ? createMatrixTyped<T>(k, k, mr) : createMatrixTyped<T>(0u, 0u, mr);
                 for (keel::usize c = 0u; c < k; ++c) {
                     if (lower) {
                         keel::copy_n(src + c + c * n, k - c, sub.dataMut<T>() + c + c * k);
@@ -300,7 +301,7 @@ void chol_typed(const Value &a, keel::usize n, bool lower, keel::MutArrayRef<Val
             throw Error("chol: matrix is not positive-definite",
                         0, 0, "chol", "", "numkit:chol:notPosDef");
         const keel::usize k = fail - 1u;
-        Value sub = (k > 0u) ? R.sliceBlock(k, k, mr) : Value::matrixTyped<T>(0u, 0u, mr);
+        Value sub = (k > 0u) ? sliceBlock(R, k, k, mr) : createMatrixTyped<T>(0u, 0u, mr);
         outs[0] = numkit::narrowComplexIfReal(sub, mr);
         outs[1] = Value::scalar(keel::as<keel::f64>(fail), mr);
         return;
@@ -368,7 +369,7 @@ qr_decompose(const Value &A, keel::Allocator *mr)
     const bool wantSingle = detail::isSingleFloat(A);
     if (n == 0) {
         auto vt = wantSingle ? ValueType::SINGLE : ValueType::DOUBLE;
-        return keel::make_tuple(Value::eye(m, vt, mr), Value::matrix(m, 0, vt, mr));
+        return keel::make_tuple(createEye(m, vt, mr), Value::matrix(m, 0, vt, mr));
     }
     const ValueType t = A.type();
     if (t == ValueType::COMPLEX_SINGLE) return qr_decompose_typed<keel::c32>(A, m, n, mr);
@@ -420,7 +421,7 @@ qr_pivoted(const Value &A, keel::Array<keel::usize> &perm,
     perm.assign(n, 0);
     if (n == 0) {
         auto vt = wantSingle ? ValueType::SINGLE : ValueType::DOUBLE;
-        return keel::make_tuple(Value::eye(m, vt, mr), Value::matrix(m, 0, vt, mr));
+        return keel::make_tuple(createEye(m, vt, mr), Value::matrix(m, 0, vt, mr));
     }
     const ValueType t = A.type();
     if (t == ValueType::COMPLEX_SINGLE) return qr_pivoted_typed<keel::c32>(A, m, n, perm, mr);
@@ -613,7 +614,7 @@ void lu(const Value &a, const Value &opt,
             if (outs.size() >= 4u) outs[3] = keel::move(qOut);
             if (outs.size() >= 5u) outs[4] = keel::move(dOut);
         } else if (!outs.empty()) {
-            outs[0] = detail::lu_combined(a.toFull(mr), mr);
+            outs[0] = detail::lu_combined(toFull(a, mr), mr);
         }
         return;
     }
@@ -682,13 +683,13 @@ void qr(const Value &a, const Value &opt1, const Value &opt2,
         auto [Q, R] = detail::qr_pivoted(a, perm, mr);
         if (econ) {
             const keel::usize k = keel::min(m, n);
-            Q = Q.sliceCols(0u, k, mr);
-            R = R.sliceBlock(k, n, mr);
+            Q = sliceCols(Q, 0u, k, mr);
+            R = sliceBlock(R, k, n, mr);
             if (!hasExplicitPerm) vectorP = true;
         }
         outs[0] = keel::move(Q);
         outs[1] = keel::move(R);
-        outs[2] = Value::fromPerm0(perm.as_ref(), !vectorP, detail::isSingleFloat(a), mr);
+        outs[2] = fromPerm0(perm.as_ref(), !vectorP, detail::isSingleFloat(a), mr);
         return;
     }
 
@@ -699,7 +700,7 @@ void qr(const Value &a, const Value &opt1, const Value &opt2,
             if (outs.size() >= 3u) outs[2] = keel::move(pOut);
             if (outs.size() >= 4u) outs[3] = keel::move(qOut);
         } else if (!outs.empty()) {
-            outs[0] = detail::lu_combined(a.toFull(mr), mr);
+            outs[0] = detail::lu_combined(toFull(a, mr), mr);
         }
         return;
     }
@@ -708,8 +709,8 @@ void qr(const Value &a, const Value &opt1, const Value &opt2,
         auto [Q, R] = detail::qr_decompose(a, mr);
         if (econ) {
             const keel::usize k = keel::min(m, n);
-            Q = Q.sliceCols(0u, k, mr);
-            R = R.sliceBlock(k, n, mr);
+            Q = sliceCols(Q, 0u, k, mr);
+            R = sliceBlock(R, k, n, mr);
         }
         outs[0] = keel::move(Q);
         outs[1] = keel::move(R);
@@ -718,7 +719,7 @@ void qr(const Value &a, const Value &opt1, const Value &opt2,
 
     if (!outs.empty()) {
         Value R = detail::qr_R_only(a, mr);
-        if (econ) R = R.sliceBlock(keel::min(m, n), n, mr);
+        if (econ) R = sliceBlock(R, keel::min(m, n), n, mr);
         outs[0] = keel::move(R);
     }
 }

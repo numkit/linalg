@@ -13,6 +13,7 @@
 #include <numkit/linalg.hpp>
 #include <numkit/value/error.hpp>
 #include <numkit/value/value.hpp>
+#include <numkit/value/value_factory.hpp>
 
 #include "linalg_internal.hpp"
 
@@ -68,7 +69,7 @@ void svdsketch(const Value &a, const Value &tol, keel::MutArrayRef<Value> outs, 
 
     keel::copy_n(uBuf.data(), m * rankVal, Ur.doubleDataMut());
     keel::copy_n(vBuf.data(), n * rankVal, Vr.doubleDataMut());
-    auto Sr = Value::fromDiag(sBuf.as_ref().slice(0u, rankVal), mr);
+    auto Sr = fromDiag(sBuf.as_ref().slice(0u, rankVal), mr);
 
     if (!outs.empty()) outs[0] = numkit::narrowDoubleToSingleIf(Ur, wantSingle, mr);
     if (outs.size() >= 2u) outs[1] = numkit::narrowDoubleToSingleIf(Sr, wantSingle, mr);
@@ -116,7 +117,7 @@ void svdappend(const Value &u, const Value &s, const Value &v,
         throw Error("svdappend: incremental update failed", 0, 0, "svdappend", "", "numkit:svdappend:failed");
     }
 
-    auto S_out = Value::fromDiag(sVec.as_ref(), mr);
+    auto S_out = fromDiag(sVec.as_ref(), mr);
 
     if (!outs.empty()) outs[0] = numkit::narrowDoubleToSingleIf(U_out, wantSingle, mr);
     if (outs.size() >= 2u) outs[1] = numkit::narrowDoubleToSingleIf(S_out, wantSingle, mr);

@@ -20,6 +20,8 @@
 #include <numkit/value/error.hpp>
 #include <numkit/value/sparse_ops.hpp>
 #include <numkit/value/value.hpp>
+#include <numkit/value/tensor_ops.hpp>
+#include <numkit/value/value_factory.hpp>
 
 namespace numkit::linalg {
 
@@ -60,9 +62,9 @@ keel::Tuple<Value, Value> eigs_from_VD(const Value &V, const Value &D, keel::usi
     parseSigmaOpt(sigma, mode, shift);
 
     keel::ArenaTemp scratch = keel::get_scratch(mr);
-    const Value diagD = D.diagCol(scratch.allocator());
-    auto Vk = Value::complexMatrix(n, k, mr);
-    auto Dk = Value::complexMatrix(k, k, mr);
+    const Value diagD = diagCol(D, scratch.allocator());
+    auto Vk = createComplexMatrix(n, k, mr);
+    auto Dk = createComplexMatrix(k, k, mr);
     keel::linalg::select_eigs_pairs(
         V.viewMatComplex(scratch), diagD.viewComplex(scratch),
         k, mode, shift,
@@ -98,7 +100,7 @@ Value eigs_values_impl(const Value &A, keel::usize k, const Value &sigma, keel::
                    : detail::eig_values(Aw, mr);
 
     keel::ArenaTemp scratch = keel::get_scratch(mr);
-    Value out = Value::complexMatrix(k, 1, mr);
+    Value out = createComplexMatrix(k, 1, mr);
     keel::linalg::select_eigs_values(
         ev.viewComplex(scratch), k, mode, shift,
         keel::MutArrayRef<keel::c64>(out.complexDataMut(), k),
@@ -170,7 +172,7 @@ Value eigs_gen_values_impl(const Value &A, const Value &B, keel::usize k,
 {
     auto [V, D] = eigs_gen_vd_impl(A, B, k, sigma, mr);
     keel::unused(V);
-    return D.diagCol(mr);
+    return diagCol(D, mr);
 }
 
 } // anonymous namespace
@@ -298,11 +300,11 @@ void svds(const Value &a, const Value &k_val, const Value &sigma, const Value &o
     const keel::usize offset = wantSmallest ? (min_mn - k) : 0u;
 
     keel::ArenaTemp scratch = keel::get_scratch(mr);
-    const Value sDiag = S.diagCol(scratch.allocator());
-    Value Uk = U.sliceCols(offset, k, mr);
-    Value Sk = Value::fromDiag(keel::ArrayRef<keel::f64>(sDiag.doubleData() + offset, k),
+    const Value sDiag = diagCol(S, scratch.allocator());
+    Value Uk = sliceCols(U, offset, k, mr);
+    Value Sk = fromDiag(keel::ArrayRef<keel::f64>(sDiag.doubleData() + offset, k),
                                k, k, ValueType::DOUBLE, mr);
-    Value Vk = V.sliceCols(offset, k, mr);
+    Value Vk = sliceCols(V, offset, k, mr);
 
     outs[0] = numkit::narrowDoubleToSingleIf(numkit::narrowComplexIfReal(Uk, mr), wantSingle, mr);
     outs[1] = numkit::narrowDoubleToSingleIf(numkit::narrowComplexIfReal(Sk, mr), wantSingle, mr);

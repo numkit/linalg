@@ -16,6 +16,7 @@
 #include <numkit/value/error.hpp>
 #include <numkit/value/object.hpp>
 #include <numkit/value/value.hpp>
+#include <numkit/value/value_factory.hpp>
 
 namespace numkit::linalg::detail {
 
@@ -96,7 +97,7 @@ Value solveRawValue(const DecompositionPayload &p, bool effectiveConjTrans,
             f, effectiveConjTrans, bBuf.data(), nrhs, xBuf.data(), scratch.allocator());
 
         if (wantComplex)
-            return Value::fromBuffer(Dims(opCols, nrhs), xBuf.as_ref(), ValueType::COMPLEX, mr);
+            return fromBuffer(Dims(opCols, nrhs), xBuf.as_ref(), ValueType::COMPLEX, mr);
         if (wantSingle) {
             Value out = Value::matrixUninit(opCols, nrhs, ValueType::SINGLE, mr);
             keel::vmath::convert<keel::f64, keel::f32>(xBuf.data(), out.singleDataMut(), opCols * nrhs);
@@ -119,14 +120,14 @@ Value solveRawValue(const DecompositionPayload &p, bool effectiveConjTrans,
         keel::linalg::solve_decomp_factors<keel::f64>(
             f, effectiveConjTrans, bim.data(), nrhs, xim.data(), scratch.allocator());
 
-        Value out = Value::complexMatrixUninit(opCols, nrhs, mr);
+        Value out = createComplexMatrixUninit(opCols, nrhs, mr);
         keel::vmath::pack_complex(xre.data(), xim.data(), out.complexDataMut(), opCols * nrhs);
         return out;
     }
 
     keel::Array<keel::c64> bBuf(opRows * nrhs, scratch.allocator());
     b.copyAsComplex(bBuf.as_mut_ref());
-    Value out = Value::complexMatrixUninit(opCols, nrhs, mr);
+    Value out = createComplexMatrixUninit(opCols, nrhs, mr);
     keel::linalg::solve_decomp_factors<keel::c64>(
         f, effectiveConjTrans, bBuf.data(), nrhs, out.complexDataMut(), scratch.allocator());
     return out;
@@ -158,7 +159,7 @@ Value conjTransposeMatrix(const Value &m, keel::Allocator *mr)
     const keel::usize r = m.dims().rows();
     const keel::usize c = m.dims().cols();
     if (m.isComplex()) {
-        Value out = Value::complexMatrixUninit(c, r, mr);
+        Value out = createComplexMatrixUninit(c, r, mr);
         if (r > 0u && c > 0u) {
             keel::ArenaTemp scratch = keel::get_scratch(mr);
             keel::linalg::blas::transpose_complex_2d<keel::c64>(

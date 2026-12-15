@@ -16,6 +16,7 @@
 #include <numkit/value/argcheck.hpp>
 #include <numkit/value/error.hpp>
 #include <numkit/value/value.hpp>
+#include <numkit/value/value_factory.hpp>
 
 namespace numkit::linalg {
 
@@ -34,7 +35,7 @@ void ordschur_select(const Value &u, const Value &t, const Value &select,
             && !isIntegerType(st))
             throw Error(keel::format("ordschur: input 3 (select) must be a numeric or"
                                      " logical vector (got a {} {} array).",
-                                     select.shapeString(), mtypeName(st)),
+                                     select.dims().toString(), mtypeName(st)),
                         0, 0, "ordschur", "", "numkit:ordschur:badSelect");
     }
     if (u.dims().ndim() != 2 || t.dims().ndim() != 2)
@@ -75,8 +76,8 @@ void ordschur_select(const Value &u, const Value &t, const Value &select,
         return;
     }
 
-    auto U_out = Value::complexMatrix(n, n, mr);
-    auto T_out = Value::complexMatrix(n, n, mr);
+    auto U_out = createComplexMatrix(n, n, mr);
+    auto T_out = createComplexMatrix(n, n, mr);
     keel::c64 *Uc = U_out.complexDataMut();
     keel::c64 *Tc = T_out.complexDataMut();
 
@@ -113,14 +114,14 @@ void ordschur_domain(const Value &u, const Value &t, keel::StringRef domain,
     if (!t.isComplex()) {
         keel::Array<keel::c64> evals(n, scratch.allocator());
         keel::discard(keel::linalg::schur_quasi_tri_eigvals(t.viewMatDouble(scratch), evals.as_mut_ref(), 1e-14));
-        Value diagEval = Value::fromDiag(evals.as_ref(), n, n, ValueType::COMPLEX, scratch.allocator());
+        Value diagEval = fromDiag(evals.as_ref(), n, n, ValueType::COMPLEX, scratch.allocator());
         keel::linalg::ordschur_domain_mask(diagEval.viewMatComplex(scratch), dom, sel.as_mut_ref());
     } else {
         keel::linalg::ordschur_domain_mask(t.viewMatComplex(scratch), dom, sel.as_mut_ref());
     }
     Value select = (n == 1u)
         ? Value::logicalScalar(sel[0] != 0u, mr)
-        : Value::fromVector(sel.as_ref(), /*asRow=*/true, ValueType::LOGICAL, mr);
+        : fromVector(sel.as_ref(), /*asRow=*/true, ValueType::LOGICAL, mr);
 
     ordschur_select(u, t, select, outs, mr);
 }

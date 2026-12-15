@@ -23,6 +23,7 @@
 #include <numkit/value/coercions.hpp>
 #include <numkit/value/error.hpp>
 #include <numkit/value/value.hpp>
+#include <numkit/value/transform.hpp>
 
 namespace numkit::linalg {
 
@@ -56,7 +57,7 @@ inline Value pageTransposeAny(const Value &x, bool conjugate, keel::Allocator *m
         return out;
     }
 
-    return Value::transformByElemWidthToDims(x, outDims, mr, [&](auto src, auto dst) {
+    return transformByElemWidthToDims(x, outDims, mr, [&](auto src, auto dst) {
         using Elem = typename decltype(src)::ValueType;
         keel::linalg::blas::transpose_pages_bytes_3d(
             src.data(), dst.data(), m, n, p, sizeof(Elem));

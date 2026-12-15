@@ -21,6 +21,8 @@
 #include <numkit/value/argcheck.hpp>
 #include <numkit/value/error.hpp>
 #include <numkit/value/value.hpp>
+#include <numkit/value/tensor_ops.hpp>
+#include <numkit/value/value_factory.hpp>
 
 namespace numkit::linalg {
 
@@ -68,8 +70,8 @@ Value leftEigenvectors(const Value &M, const Value &D, keel::Allocator *mr)
     }
 
     auto [VL, DL] = eigVDAuto(Mt, mr);
-    const keel::ArrayRef<keel::f64> dRight = D.diagCol(scratch.allocator()).viewDouble(scratch);
-    const keel::ArrayRef<keel::f64> dLeft = DL.diagCol(scratch.allocator()).viewDouble(scratch);
+    const keel::ArrayRef<keel::f64> dRight = diagCol(D, scratch.allocator()).viewDouble(scratch);
+    const keel::ArrayRef<keel::f64> dLeft = diagCol(DL, scratch.allocator()).viewDouble(scratch);
 
     Value W = Value::matrix(n, n, ValueType::DOUBLE, mr);
     keel::linalg::match_and_normalize_left_eigvecs(
@@ -114,7 +116,7 @@ keel::Tuple<Value, Value> eig_general_VDW(const Value &A, bool wantW, Value *wOu
             throw Error("eig: QR iteration failed to converge",
                         0, 0, "eig", "", "numkit:eig:qrNoConverge");
         }
-        auto Vout = Value::complexMatrix(n, n, mr);
+        auto Vout = createComplexMatrix(n, n, mr);
         auto Dout = Value::matrix(n, n, ValueType::DOUBLE, mr);
         keel::linalg::sort_hermitian_schur_eigenpairs(
             keel::MatRef<keel::c64>(Uc.as_ref(), n, n),
@@ -127,11 +129,11 @@ keel::Tuple<Value, Value> eig_general_VDW(const Value &A, bool wantW, Value *wOu
         return keel::make_tuple(keel::move(Vf), numkit::narrowDoubleToSingleIf(Dout, wantSingle, mr));
     }
 
-    auto Vout = Value::complexMatrix(n, n, mr);
+    auto Vout = createComplexMatrix(n, n, mr);
     Value Wout;
     keel::MutMatRef<keel::c64> wRef{};
     if (wantW) {
-        Wout = Value::complexMatrix(n, n, mr);
+        Wout = createComplexMatrix(n, n, mr);
         wRef = keel::MutMatRef<keel::c64>({Wout.complexDataMut(), n * n}, n, n);
     }
     keel::Array<keel::c64> evals(n, scratch.allocator());
@@ -152,7 +154,7 @@ keel::Tuple<Value, Value> eig_general_VDW(const Value &A, bool wantW, Value *wOu
         throw Error("eig: QR iteration failed to converge",
                     0, 0, "eig", "", "numkit:eig:qrNoConverge");
     }
-    Value Dout = Value::fromDiag(evals.as_ref(), n, n, ValueType::COMPLEX, mr);
+    Value Dout = fromDiag(evals.as_ref(), n, n, ValueType::COMPLEX, mr);
 
     if (wantW && wOut)
         *wOut = numkit::narrowDoubleToSingleIf(numkit::narrowComplexIfReal(Wout, mr), wantSingle, mr);
@@ -207,7 +209,7 @@ eig_generalized_VDW(const Value &A, const Value &B, bool forceQz, bool wantW, Va
                 keel::MutMatRef<keel::f64>({V.doubleDataMut(), n * n}, n, n),
                 keel::MutArrayRef<keel::f64>(evals.data(), n),
                 mr).is_ok()) {
-            auto D = Value::fromDiag(evals.as_ref(), n, n, ValueType::DOUBLE, mr);
+            auto D = fromDiag(evals.as_ref(), n, n, ValueType::DOUBLE, mr);
             Value Vf = numkit::narrowDoubleToSingleIf(V, wantSingle, mr);
             if (wantW && wOut) *wOut = Vf;
             return keel::make_tuple(keel::move(Vf), numkit::narrowDoubleToSingleIf(D, wantSingle, mr));
@@ -232,7 +234,7 @@ eig_generalized_VDW(const Value &A, const Value &B, bool forceQz, bool wantW, Va
         throw Error("qz: QZ iteration failed to converge", 0, 0, "qz", "", "numkit:qz:noConverge");
     }
 
-    auto Vout = Value::complexMatrix(n, n, mr);
+    auto Vout = createComplexMatrix(n, n, mr);
     keel::c64 *Vd = Vout.complexDataMut();
 
     keel::Array<keel::c64> evals(n, scratch.allocator());
@@ -243,11 +245,11 @@ eig_generalized_VDW(const Value &A, const Value &B, bool forceQz, bool wantW, Va
         keel::MutMatRef<keel::c64>({Vd, n * n}, n, n),
         keel::MutArrayRef<keel::c64>(evals.data(), n),
         mr));
-    Value Dout = Value::fromDiag(evals.as_ref(), n, n, ValueType::COMPLEX, mr);
+    Value Dout = fromDiag(evals.as_ref(), n, n, ValueType::COMPLEX, mr);
     keel::c64 *Dd = Dout.complexDataMut();
 
     if (wantW && wOut) {
-        auto Wout = Value::complexMatrix(n, n, mr);
+        auto Wout = createComplexMatrix(n, n, mr);
         keel::discard(keel::linalg::qz_complex_left_eigenvectors(
             keel::MatRef<keel::c64>(AAc.as_ref(), n, n),
             keel::MatRef<keel::c64>(BBc.as_ref(), n, n),
@@ -302,7 +304,7 @@ Value eig_general_values(const Value &A, keel::Allocator *mr)
 
     keel::ArenaTemp scratch = keel::get_scratch(mr);
     if (isHermitianComplexApprox(Aw)) {
-        Value diagT = T.diagCol(scratch.allocator());
+        Value diagT = diagCol(T, scratch.allocator());
         auto out = Value::matrixUninit(n, 1, ValueType::DOUBLE, mr);
         keel::f64 *od = out.doubleDataMut();
         if (diagT.isComplex()) {
@@ -314,11 +316,11 @@ Value eig_general_values(const Value &A, keel::Allocator *mr)
         return numkit::narrowDoubleToSingleIf(out, wantSingle, mr);
     }
 
-    auto out = Value::complexMatrix(n, 1, mr);
+    auto out = createComplexMatrix(n, 1, mr);
     keel::c64 *o = out.complexDataMut();
 
     if (T.isComplex()) {
-        T.diagCol(scratch.allocator()).copyAsComplex({o, n});
+        diagCol(T, scratch.allocator()).copyAsComplex({o, n});
     } else {
         keel::discard(keel::linalg::schur_quasi_tri_eigvals(
             {{T.doubleData(), n * n}, n, n}, {o, n}, 0.0));
@@ -378,7 +380,7 @@ eig_symmetric(const Value &A, keel::Allocator *mr)
         keel::MutArrayRef<keel::f64>(evals.data(), n),
         mr));
 
-    auto Dout = Value::fromDiag(evals.as_ref(), n, n, ValueType::DOUBLE, mr);
+    auto Dout = fromDiag(evals.as_ref(), n, n, ValueType::DOUBLE, mr);
 
     return keel::make_tuple(
         numkit::narrowDoubleToSingleIf(Vout, wantSingle, mr),
@@ -393,7 +395,7 @@ Value eig_values(const Value &A, keel::Allocator *mr)
     Value Aw = numkit::widenSingleToDouble(A, mr);
     auto [V, D] = eig_symmetric(Aw, mr);
     keel::unused(V);
-    return numkit::narrowDoubleToSingleIf(D.diagCol(mr), wantSingle, mr);
+    return numkit::narrowDoubleToSingleIf(diagCol(D, mr), wantSingle, mr);
 }
 
 keel::Tuple<Value, Value>
@@ -406,7 +408,7 @@ Value eig_generalized_values(const Value &A, const Value &B, keel::Allocator *mr
 {
     auto [V, D] = eig_generalized_VD(A, B, mr);
     keel::unused(V);
-    return D.diagCol(mr);
+    return diagCol(D, mr);
 }
 
 bool try_eigs_generalized_smallestabs(const Value &A, const Value &B, keel::usize k,
@@ -442,7 +444,7 @@ bool try_eigs_generalized_smallestabs(const Value &A, const Value &B, keel::usiz
         return false;
     }
 
-    auto D = Value::fromDiag(evals.as_ref(), k, k, ValueType::DOUBLE, mr);
+    auto D = fromDiag(evals.as_ref(), k, k, ValueType::DOUBLE, mr);
 
     Vout = numkit::narrowDoubleToSingleIf(V, wantSingle, mr);
     Dout = numkit::narrowDoubleToSingleIf(D, wantSingle, mr);
@@ -528,7 +530,7 @@ void eig(const Value &a, const Value &opt1, const Value &opt2, const Value &opt3
             const bool wantW = (outs.size() >= 3u);
             auto [V, D] = eig_generalized_VDW(a, *B, forceQz, wantW, wantW ? &W : nullptr, mr);
             outs[0] = keel::move(V);
-            outs[1] = wantVector ? D.diagCol(mr) : keel::move(D);
+            outs[1] = wantVector ? diagCol(D, mr) : keel::move(D);
             if (wantW) outs[2] = keel::move(W);
             return;
         }
@@ -543,7 +545,7 @@ void eig(const Value &a, const Value &opt1, const Value &opt2, const Value &opt3
             keel::unused(V);
             outs[0] = (D.dims().rows() == 0u && D.dims().cols() == 0u)
                 ? Value::matrix(0u, 1u, D.type(), mr)
-                : D.diagCol(mr);
+                : diagCol(D, mr);
         }
         return;
     }
@@ -554,7 +556,7 @@ void eig(const Value &a, const Value &opt1, const Value &opt2, const Value &opt3
         auto [V, D] = eigVDAutoW(a, wantW, wantW ? &W : nullptr, mr);
         outs[0] = numkit::narrowDoubleToSingleIf(V, wantSingle, mr);
         Value Df = numkit::narrowDoubleToSingleIf(D, wantSingle, mr);
-        outs[1] = wantVector ? Df.diagCol(mr) : keel::move(Df);
+        outs[1] = wantVector ? diagCol(Df, mr) : keel::move(Df);
         if (wantW) outs[2] = numkit::narrowDoubleToSingleIf(W, wantSingle, mr);
         return;
     }

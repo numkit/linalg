@@ -14,6 +14,8 @@
 #include <numkit/value/argcheck.hpp>
 #include <numkit/value/error.hpp>
 #include <numkit/value/value.hpp>
+#include <numkit/value/tensor_ops.hpp>
+#include <numkit/value/value_factory.hpp>
 
 namespace numkit::linalg {
 
@@ -37,7 +39,7 @@ Value pinv_impl(const Value &a, keel::f64 tol, keel::Allocator *mr)
     const keel::f64 cutoff = (tol < 0.0) ? detail::defaultRankTol(m, n, sigma_max, wantSingle) : tol;
 
     if (Aw.isComplex() || U.isComplex() || V.isComplex()) {
-        auto out = Value::complexMatrix(n, m, mr);
+        auto out = createComplexMatrix(n, m, mr);
         keel::discard(keel::linalg::pinv_from_svd(
             U.viewMatComplex(scratch), sigma.as_ref(), V.viewMatComplex(scratch),
             cutoff, {{out.complexDataMut(), n * m}, n, m}, scratch.allocator()));
@@ -78,7 +80,7 @@ Value orth(const Value &a, const Value &tol, keel::Allocator *mr)
 
     keel::ArenaTemp scratch = keel::get_scratch(mr);
     const keel::usize r = keel::linalg::count_sv_above(S.viewMatDouble(scratch), cutoff);
-    return numkit::narrowDoubleToSingleIf(U.sliceCols(0u, r, mr), wantSingle, mr);
+    return numkit::narrowDoubleToSingleIf(sliceCols(U, 0u, r, mr), wantSingle, mr);
 }
 
 Value null(const Value &a, const Value &tol, keel::Allocator *mr)
@@ -110,7 +112,7 @@ Value null(const Value &a, const Value &tol, keel::Allocator *mr)
                             pivCols.as_mut_ref());
         }
         if (R.isComplex()) {
-            Value Z = Value::complexMatrix(n, nFree, mr);
+            Value Z = createComplexMatrix(n, nFree, mr);
             keel::discard(keel::linalg::null_rational_from_rref(
                 R.viewMatComplex(scratch), pivCols.as_ref(),
                 keel::MutMatRef<keel::c64>({Z.complexDataMut(), n * nFree}, n, nFree),
@@ -138,7 +140,7 @@ Value null(const Value &a, const Value &tol, keel::Allocator *mr)
 
     keel::ArenaTemp scratch = keel::get_scratch(mr);
     const keel::usize r = keel::linalg::count_sv_above(S.viewMatDouble(scratch), cutoff);
-    return numkit::narrowDoubleToSingleIf(V.sliceCols(r, n - r, mr), wantSingle, mr);
+    return numkit::narrowDoubleToSingleIf(sliceCols(V, r, n - r, mr), wantSingle, mr);
 }
 
 Value subspace(const Value &a, const Value &b, keel::Allocator *mr)

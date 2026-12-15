@@ -17,6 +17,7 @@
 #include <numkit/value/error.hpp>
 #include <numkit/value/sparse_ops.hpp>
 #include <numkit/value/value.hpp>
+#include <numkit/value/value_factory.hpp>
 
 namespace numkit::linalg {
 
@@ -140,10 +141,10 @@ Value inv(const Value &a, keel::Allocator *mr)
     if (a.isComplex()) {
         if (wantSingle) {
             auto av = a.viewComplexSingle(scratch);
-            Value I_val = Value::eye(n, ValueType::COMPLEX_SINGLE, scratch.allocator());
+            Value I_val = createEye(n, ValueType::COMPLEX_SINGLE, scratch.allocator());
             const keel::c32 oneC(1.0f, 0.0f);
             const keel::c32 *iPtr = (n == 1u) ? &oneC : I_val.complexSingleData();
-            Value out = Value::complexSingleMatrixUninit(n, n, mr);
+            Value out = createComplexSingleMatrixUninit(n, n, mr);
             if (!keel::linalg::lapack::la_solve(n, n, n, av.data(), n, iPtr, n,
                                                 out.complexSingleDataMut(), n, scratch.allocator())) {
                 const keel::f32 inf = keel::Limits<keel::f32>::infinity();
@@ -152,10 +153,10 @@ Value inv(const Value &a, keel::Allocator *mr)
             return numkit::narrowComplexIfReal(out, mr);
         }
         auto av = a.viewComplex(scratch);
-        Value I_val = Value::eye(n, ValueType::COMPLEX, scratch.allocator());
+        Value I_val = createEye(n, ValueType::COMPLEX, scratch.allocator());
         const keel::c64 oneC(1.0, 0.0);
         const keel::c64 *iPtr = (n == 1u) ? &oneC : I_val.complexData();
-        Value out = Value::complexMatrixUninit(n, n, mr);
+        Value out = createComplexMatrixUninit(n, n, mr);
         if (!keel::linalg::lapack::la_solve(n, n, n, av.data(), n, iPtr, n,
                                             out.complexDataMut(), n, scratch.allocator())) {
             const keel::f64 inf = keel::Limits<keel::f64>::infinity();
@@ -166,7 +167,7 @@ Value inv(const Value &a, keel::Allocator *mr)
 
     if (wantSingle) {
         auto av = a.viewSingle(scratch);
-        Value I_val = Value::eye(n, ValueType::SINGLE, scratch.allocator());
+        Value I_val = createEye(n, ValueType::SINGLE, scratch.allocator());
         const keel::f32 oneF = 1.0f;
         const keel::f32 *iPtr = (n == 1u) ? &oneF : I_val.singleData();
         Value out = Value::matrixUninit(n, n, ValueType::SINGLE, mr);
@@ -179,7 +180,7 @@ Value inv(const Value &a, keel::Allocator *mr)
     }
 
     auto av = a.viewDouble(scratch);
-    Value I_val = Value::eye(n, ValueType::DOUBLE, scratch.allocator());
+    Value I_val = createEye(n, ValueType::DOUBLE, scratch.allocator());
     const keel::f64 oneD = 1.0;
     const keel::f64 *iPtr = (n == 1u) ? &oneD : I_val.doubleData();
 
@@ -201,7 +202,7 @@ Value trace(const Value &a, keel::Allocator *mr)
         && !isIntegerType(t))
         throw Error(keel::format("trace: input 1 (A) must be a numeric or logical matrix"
                                  " (got a {} {} array).",
-                                 a.shapeString(), mtypeName(t)),
+                                 a.dims().toString(), mtypeName(t)),
                     0, 0, "trace", "", "numkit:trace:inputType");
     if (a.dims().ndim() != 2)
         throw Error("trace: input must be a 2D matrix",
@@ -309,7 +310,7 @@ Value normest(const Value &a, keel::Allocator *mr)
         && t != ValueType::CHAR)
         throw Error(keel::format("normest: input 1 (A) must be a double, single, logical"
                                  " or char matrix (got a {} {} array).",
-                                 a.shapeString(), mtypeName(t)),
+                                 a.dims().toString(), mtypeName(t)),
                     0, 0, "normest", "", "numkit:normest:inputType");
     const bool wantSingle = detail::isSingleFloat(a);
     auto sv = detail::svd_values(numkit::widenToFloat64(a, mr), mr);
@@ -358,7 +359,7 @@ void condest(const Value &a, const Value &t, keel::MutArrayRef<Value> outs, keel
     keel::ArenaTemp scratch = keel::get_scratch(mr);
     const bool needV = outs.size() >= 2u;
     if (a.isComplex()) {
-        Value v = needV ? Value::complexMatrix(M, 1u, mr) : Value();
+        Value v = needV ? createComplexMatrix(M, 1u, mr) : Value();
         const keel::Result<keel::f64> est = keel::linalg::condest_1(
             a.viewMatComplex(scratch),
             needV ? keel::MutArrayRef<keel::c64>(v.complexDataMut(), M) : keel::MutArrayRef<keel::c64>{},

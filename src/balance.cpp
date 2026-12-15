@@ -15,6 +15,7 @@
 #include <numkit/value/argcheck.hpp>
 #include <numkit/value/error.hpp>
 #include <numkit/value/value.hpp>
+#include <numkit/value/value_factory.hpp>
 
 namespace numkit::linalg {
 
@@ -70,8 +71,8 @@ void balance(const Value &a, const Value &opt, keel::MutArrayRef<Value> outs, ke
                 keel::MutArrayRef<keel::usize>(perm.data(), n)));
         }
 
-        perm_col = Value::fromIndices0Based(perm.as_ref(), /*asRow=*/false, mr);
-        d_col = numkit::narrowDoubleToSingleIf(Value::fromCol(d.as_ref(), mr), wantSingle, mr);
+        perm_col = fromIndices0Based(perm.as_ref(), /*asRow=*/false, mr);
+        d_col = numkit::narrowDoubleToSingleIf(fromCol(d.as_ref(), mr), wantSingle, mr);
         B = numkit::narrowDoubleToSingleIf(B, wantSingle, mr);
     }
 
@@ -84,7 +85,7 @@ void balance(const Value &a, const Value &opt, keel::MutArrayRef<Value> outs, ke
             outs[0] = Value::matrix(0, 0, wantSingle ? ValueType::SINGLE : ValueType::DOUBLE, mr);
         } else {
             keel::ArenaTemp scratch = keel::get_scratch(mr);
-            Value T = Value::fromDiag(d_col.viewDouble(scratch), n, n, ValueType::DOUBLE, mr);
+            Value T = fromDiag(d_col.viewDouble(scratch), n, n, ValueType::DOUBLE, mr);
             outs[0] = numkit::narrowDoubleToSingleIf(T, wantSingle, mr);
         }
         outs[1] = keel::move(B);

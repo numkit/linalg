@@ -25,7 +25,7 @@ namespace numkit::linalg {
 static Value narrowKronToInteger(const Value &d, ValueType vt,
                                  keel::Allocator *mr)
 {
-    return Value::convertSaturateRound(d, vt, mr);
+    return convertSaturateRound(d, vt, mr);
 }
 
 static ValueType kronIntegerClass(const Value &a, const Value &b)
