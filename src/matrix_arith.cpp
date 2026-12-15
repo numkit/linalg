@@ -360,7 +360,7 @@ Value mtimesAccumulate(Value &acc, bool isAdd,
     keel::Allocator *p = mr;
     if (!a.isScalar() && !b.isScalar() && !acc.isScalar()
         && a.dims().ndim() == 2 && b.dims().ndim() == 2 && acc.dims().ndim() == 2
-        && acc.hasHeap() && acc.heapRefCount() == 1) {
+        && acc.isUniquelyOwnedDense()) {
         const keel::usize aR = a.dims().rows(), aC = a.dims().cols();
         const keel::usize bR = b.dims().rows(), bC = b.dims().cols();
         const keel::usize M  = (transA == 0u) ? aR : aC;
