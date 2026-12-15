@@ -17,6 +17,7 @@
 #include <numkit/value/error.hpp>
 #include <numkit/value/value.hpp>
 #include <numkit/value/value_factory.hpp>
+#include <numkit/value/struct_ops.hpp>
 
 namespace numkit::linalg {
 
@@ -86,9 +87,9 @@ void linsolve(const Value &a, const Value &b, const Value &opts,
             throw Error("linsolve: third argument OPTS must be a scalar struct",
                         0, 0, "linsolve", "", "numkit:linsolve:badOpts");
         keel::ArenaTemp oScratch = keel::get_scratch(mr);
-        keel::Array<keel::String> names = opts.fieldNamesInOrder(oScratch.allocator());
+        keel::Array<keel::String> names = structs::fieldNamesInOrder(opts, oScratch.allocator());
         keel::for_each(names.as_ref(), [&](const keel::String &fn) {
-            const Value *fv = opts.tryField(fn.as_ref());
+            const Value *fv = structs::tryField(opts, fn.as_ref());
             if (!fv || fv->numel() != 1u || fv->isComplex() ||
                 (!fv->isLogical() && !fv->isNumeric())) {
                 throw Error("linsolve: OPTS fields must be logical scalars",
@@ -249,10 +250,10 @@ void lsqnonneg(const Value &c, const Value &d, const Value &opts,
     if (outs.size() >= 3u) outs[2] = numkit::narrowDoubleToSingleIf(residual, wantSingle, mr);
     if (outs.size() >= 4u) outs[3] = Value::scalar(1.0, mr);
     if (outs.size() >= 5u) {
-        Value out_struct = Value::structure(mr);
-        out_struct.field("iterations") = Value::scalar(keel::as<keel::f64>(st.iterations), mr);
-        out_struct.field("algorithm") = Value::fromString("active-set", mr);
-        out_struct.field("message") = Value::fromString("Optimization terminated.", mr);
+        Value out_struct = structs::create(mr);
+        structs::fieldMut(out_struct, "iterations") = Value::scalar(keel::as<keel::f64>(st.iterations), mr);
+        structs::fieldMut(out_struct, "algorithm") = Value::fromString("active-set", mr);
+        structs::fieldMut(out_struct, "message") = Value::fromString("Optimization terminated.", mr);
         outs[4] = keel::move(out_struct);
     }
 }
