@@ -58,17 +58,124 @@ inline Value demoteRealIfNearlyZeroImag(const Value &val, keel::Allocator *mr)
 
 template <typename T>
 Value squareSolve(const T *aPtr, const T *bPtr, keel::usize n, keel::usize k,
-                  ValueType outType, keel::Allocator *mr, keel::ArenaTemp &arena)
+                  ValueType /*outType*/, keel::Allocator *mr, keel::ArenaTemp &arena)
 {
-    Value x = (outType == ValueType::COMPLEX)
-        ? Value::complexMatrixUninit(n, k, mr)
-        : Value::matrixUninit(n, k, ValueType::DOUBLE, mr);
+    Value x = Value::matrixUninitTyped<T>(n, k, mr);
     T *xPtr = x.dataMut<T>();
     if (n == 0u || k == 0u)
         return x;
 
+    auto isZeroT = [](const T &v) noexcept -> bool {
+        if constexpr (keel::IsSame<T, keel::c32> || keel::IsSame<T, keel::c64>) {
+            using R = typename keel::linalg::ScalarTraits<T>::RealType;
+            return v.real() == R(0) && v.imag() == R(0);
+        } else {
+            return v == T(0);
+        }
+    };
+    auto conjT = [](const T &v) noexcept -> T {
+        if constexpr (keel::IsSame<T, keel::c32> || keel::IsSame<T, keel::c64>) {
+            return keel::conj(v);
+        } else {
+            return v;
+        }
+    };
+
+    if (n >= 16u) {
+        bool allDiagNz = true;
+        for (keel::usize i = 0u; i < n; ++i) {
+            if (isZeroT(aPtr[i + i * n])) {
+                allDiagNz = false;
+                break;
+            }
+        }
+        if (allDiagNz) {
+            bool isUpper = true;
+            for (keel::usize j = 0u; j < n && isUpper; ++j) {
+                const T *col = aPtr + j * n;
+                for (keel::usize i = j + 1u; i < n; ++i) {
+                    if (!isZeroT(col[i])) {
+                        isUpper = false;
+                        break;
+                    }
+                }
+            }
+            bool isLower = true;
+            for (keel::usize j = 1u; j < n && isLower; ++j) {
+                const T *col = aPtr + j * n;
+                for (keel::usize i = 0u; i < j; ++i) {
+                    if (!isZeroT(col[i])) {
+                        isLower = false;
+                        break;
+                    }
+                }
+            }
+            if (isUpper || isLower) {
+                keel::copy_n(bPtr, n * k, xPtr);
+                if (isUpper && isLower) {
+                    for (keel::usize i = 0u; i < n; ++i) {
+                        const T invD = T(1) / aPtr[i + i * n];
+                        for (keel::usize col = 0u; col < k; ++col) {
+                            xPtr[i + col * n] *= invD;
+                        }
+                    }
+                    return x;
+                }
+                keel::linalg::blas::trsm<T>(
+                    keel::linalg::MatrixSide::Left,
+                    isUpper ? keel::linalg::MatrixUplo::Upper : keel::linalg::MatrixUplo::Lower,
+                    keel::linalg::MatrixTranspose::NoTrans,
+                    keel::linalg::MatrixDiag::NonUnit,
+                    n, k, T(1), aPtr, n, xPtr, n);
+                return x;
+            }
+        }
+    }
+
     auto aWork = arena.alloc_slice<T>(n * n);
     keel::copy_n(aPtr, n * n, aWork.data());
+
+    if (n >= 32u) {
+        using R = typename keel::linalg::ScalarTraits<T>::RealType;
+        bool hermPosDiag = true;
+        for (keel::usize i = 0u; i < n; ++i) {
+            const T &d = aPtr[i + i * n];
+            if constexpr (keel::IsSame<T, keel::c32> || keel::IsSame<T, keel::c64>) {
+                if (d.real() <= R(0) || !keel::is_finite(d.real()) || d.imag() != R(0)) {
+                    hermPosDiag = false;
+                    break;
+                }
+            } else {
+                if (d <= R(0) || !keel::is_finite(d)) {
+                    hermPosDiag = false;
+                    break;
+                }
+            }
+        }
+        for (keel::usize j = 1u; j < n && hermPosDiag; ++j) {
+            const T *colJ = aPtr + j * n;
+            for (keel::usize i = 0u; i < j; ++i) {
+                if (!(colJ[i] == conjT(aPtr[j + i * n]))) {
+                    hermPosDiag = false;
+                    break;
+                }
+            }
+        }
+        if (hermPosDiag) {
+            if (keel::linalg::lapack::cholesky_factor<T>(
+                    keel::linalg::MatrixUplo::Upper, n, aWork.data(), n) == 0u) {
+                keel::copy_n(bPtr, n * k, xPtr);
+                if (keel::linalg::lapack::cholesky_solve<T>(
+                        keel::linalg::MatrixUplo::Upper, n, k, aWork.data(), n, xPtr, n)) {
+                    return x;
+                }
+            }
+            for (keel::usize col = 0u; col < n; ++col) {
+                keel::copy_n(aPtr + col * n, col + 1u, aWork.data() + col * n);
+            }
+        }
+    }
+
     keel::copy_n(bPtr, n * k, xPtr);
     auto piv = arena.alloc_slice<keel::i32>(n);
 
@@ -130,11 +237,27 @@ Value matrixSolve(const Value &a, const Value &b, const char *opname, keel::Allo
     keel::ArenaTemp arena = keel::get_scratch(mr);
 
     if (anyCplx) {
+        if (wantSingle) {
+            auto av = a.viewComplexSingle(arena);
+            auto bv = b.viewComplexSingle(arena);
+            if (m == n) {
+                Value x = squareSolve<keel::c32>(av.data(), bv.data(), n, k, ValueType::COMPLEX_SINGLE, mr, arena);
+                return demoteRealIfNearlyZeroImag(x, mr);
+            }
+            Value x = Value::complexSingleMatrixUninit(n, k, mr);
+            if (!keel::linalg::lapack::la_solve(m, n, k, av.data(), m, bv.data(), m,
+                                                x.complexSingleDataMut(), n, arena.allocator())) {
+                throw Error(keel::format("{}: matrix is singular or rank-deficient", opname),
+                            0, 0, opname, "",
+                            keel::format("numkit:{}:singular", opname));
+            }
+            return demoteRealIfNearlyZeroImag(x, mr);
+        }
         auto av = a.viewComplex(arena);
         auto bv = b.viewComplex(arena);
         if (m == n) {
             Value x = squareSolve<keel::c64>(av.data(), bv.data(), n, k, ValueType::COMPLEX, mr, arena);
-            return numkit::narrowDoubleToSingleIf(demoteRealIfNearlyZeroImag(x, mr), wantSingle, mr);
+            return demoteRealIfNearlyZeroImag(x, mr);
         }
         Value x = Value::complexMatrixUninit(n, k, mr);
         if (!keel::linalg::lapack::la_solve(m, n, k, av.data(), m, bv.data(), m,
@@ -143,15 +266,29 @@ Value matrixSolve(const Value &a, const Value &b, const char *opname, keel::Allo
                         0, 0, opname, "",
                         keel::format("numkit:{}:singular", opname));
         }
-        return numkit::narrowDoubleToSingleIf(demoteRealIfNearlyZeroImag(x, mr), wantSingle, mr);
+        return demoteRealIfNearlyZeroImag(x, mr);
+    }
+
+    if (wantSingle) {
+        auto av = a.viewSingle(arena);
+        auto bv = b.viewSingle(arena);
+        if (m == n)
+            return squareSolve<keel::f32>(av.data(), bv.data(), n, k, ValueType::SINGLE, mr, arena);
+
+        Value x = Value::matrixUninit(n, k, ValueType::SINGLE, mr);
+        if (!keel::linalg::lapack::la_solve(m, n, k, av.data(), m, bv.data(), m,
+                                            x.singleDataMut(), n, arena.allocator())) {
+            throw Error(keel::format("{}: matrix is singular or rank-deficient", opname),
+                        0, 0, opname, "",
+                        keel::format("numkit:{}:singular", opname));
+        }
+        return x;
     }
 
     auto av = a.viewDouble(arena);
     auto bv = b.viewDouble(arena);
     if (m == n)
-        return numkit::narrowDoubleToSingleIf(
-            squareSolve<keel::f64>(av.data(), bv.data(), n, k, ValueType::DOUBLE, mr, arena),
-            wantSingle, mr);
+        return squareSolve<keel::f64>(av.data(), bv.data(), n, k, ValueType::DOUBLE, mr, arena);
 
     Value x = Value::matrixUninit(n, k, ValueType::DOUBLE, mr);
     if (!keel::linalg::lapack::la_solve(m, n, k, av.data(), m, bv.data(), m,
@@ -160,7 +297,7 @@ Value matrixSolve(const Value &a, const Value &b, const char *opname, keel::Allo
                     0, 0, opname, "",
                     keel::format("numkit:{}:singular", opname));
     }
-    return numkit::narrowDoubleToSingleIf(x, wantSingle, mr);
+    return x;
 }
 
 inline keel::linalg::MatrixTranspose toBlasTransReal(keel::u8 tr) noexcept
@@ -440,7 +577,8 @@ Value mrdivide(const Value &a, const Value &b, keel::Allocator *mr)
     }
     if (b.isScalar()) {
         if (a.isComplex() || b.isComplex()
-            || (a.type() == ValueType::DOUBLE && b.type() == ValueType::DOUBLE))
+            || (a.type() == ValueType::DOUBLE && b.type() == ValueType::DOUBLE)
+            || (a.type() == ValueType::SINGLE && b.type() == ValueType::SINGLE))
             return numkit::math::rdivide(a, b, p);
         return numkit::elementwiseDouble(a, b, [](keel::f64 x, keel::f64 y) { return x / y; }, p);
     }
@@ -489,7 +627,9 @@ Value mldivide(const Value &a, const Value &b, keel::Allocator *mr)
         return Value::scalar(b.toScalar() / a.toScalar(), p);
     }
     if (a.isScalar() && !b.isScalar()) {
-        if (a.isComplex() || b.isComplex())
+        if (a.isComplex() || b.isComplex()
+            || (a.type() == ValueType::SINGLE && b.type() == ValueType::SINGLE)
+            || (a.type() == ValueType::DOUBLE && b.type() == ValueType::DOUBLE))
             return numkit::math::rdivide(b, a, p);
         return numkit::elementwiseDouble(b, a, [](keel::f64 x, keel::f64 y) { return x / y; }, p);
     }

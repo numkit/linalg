@@ -136,33 +136,60 @@ Value inv(const Value &a, keel::Allocator *mr)
         return numkit::sparseMldivide(a, numkit::sparseEye(n, n, mr), mr);
 
     const bool wantSingle = detail::isSingleFloat(a);
-    Value Aw = numkit::widenSingleToDouble(a, mr);
-
     keel::ArenaTemp scratch = keel::get_scratch(mr);
-    if (Aw.isComplex()) {
+    if (a.isComplex()) {
+        if (wantSingle) {
+            auto av = a.viewComplexSingle(scratch);
+            Value I_val = Value::eye(n, ValueType::COMPLEX_SINGLE, scratch.allocator());
+            const keel::c32 oneC(1.0f, 0.0f);
+            const keel::c32 *iPtr = (n == 1u) ? &oneC : I_val.complexSingleData();
+            Value out = Value::complexSingleMatrixUninit(n, n, mr);
+            if (!keel::linalg::lapack::la_solve(n, n, n, av.data(), n, iPtr, n,
+                                                out.complexSingleDataMut(), n, scratch.allocator())) {
+                const keel::f32 inf = keel::Limits<keel::f32>::infinity();
+                keel::fill_n(out.complexSingleDataMut(), n * n, keel::c32(inf, 0.0f));
+            }
+            return numkit::narrowComplexIfReal(out, mr);
+        }
+        auto av = a.viewComplex(scratch);
         Value I_val = Value::eye(n, ValueType::COMPLEX, scratch.allocator());
-        const keel::c64 *iPtr = (n == 1u) ? nullptr : I_val.complexData();
         const keel::c64 oneC(1.0, 0.0);
-        Value out = Value::complexMatrix(n, n, mr);
-        if (!keel::linalg::lapack::la_solve(n, n, n, Aw.complexData(), n, iPtr ? iPtr : &oneC, n,
-                                            out.complexDataMut(), n, mr)) {
+        const keel::c64 *iPtr = (n == 1u) ? &oneC : I_val.complexData();
+        Value out = Value::complexMatrixUninit(n, n, mr);
+        if (!keel::linalg::lapack::la_solve(n, n, n, av.data(), n, iPtr, n,
+                                            out.complexDataMut(), n, scratch.allocator())) {
             const keel::f64 inf = keel::Limits<keel::f64>::infinity();
             keel::fill_n(out.complexDataMut(), n * n, keel::c64(inf, 0.0));
         }
-        return numkit::narrowDoubleToSingleIf(numkit::narrowComplexIfReal(out, mr), wantSingle, mr);
+        return numkit::narrowComplexIfReal(out, mr);
     }
 
+    if (wantSingle) {
+        auto av = a.viewSingle(scratch);
+        Value I_val = Value::eye(n, ValueType::SINGLE, scratch.allocator());
+        const keel::f32 oneF = 1.0f;
+        const keel::f32 *iPtr = (n == 1u) ? &oneF : I_val.singleData();
+        Value out = Value::matrixUninit(n, n, ValueType::SINGLE, mr);
+        if (!keel::linalg::lapack::la_solve(n, n, n, av.data(), n, iPtr, n,
+                                            out.singleDataMut(), n, scratch.allocator())) {
+            const keel::f32 inf = keel::Limits<keel::f32>::infinity();
+            keel::fill(out.singleDataMut(), out.singleDataMut() + n * n, inf);
+        }
+        return out;
+    }
+
+    auto av = a.viewDouble(scratch);
     Value I_val = Value::eye(n, ValueType::DOUBLE, scratch.allocator());
     const keel::f64 oneD = 1.0;
     const keel::f64 *iPtr = (n == 1u) ? &oneD : I_val.doubleData();
 
-    Value out = Value::matrix(n, n, ValueType::DOUBLE, mr);
-    if (!keel::linalg::lapack::la_solve(n, n, n, Aw.doubleData(), n, iPtr, n,
-                                        out.doubleDataMut(), n, mr)) {
+    Value out = Value::matrixUninit(n, n, ValueType::DOUBLE, mr);
+    if (!keel::linalg::lapack::la_solve(n, n, n, av.data(), n, iPtr, n,
+                                        out.doubleDataMut(), n, scratch.allocator())) {
         const keel::f64 inf = keel::Limits<keel::f64>::infinity();
         keel::fill(out.doubleDataMut(), out.doubleDataMut() + n * n, inf);
     }
-    return numkit::narrowDoubleToSingleIf(out, wantSingle, mr);
+    return out;
 }
 
 Value trace(const Value &a, keel::Allocator *mr)

@@ -120,9 +120,7 @@ void linsolve(const Value &a, const Value &b, const Value &opts,
     }
 
     const bool wantSingle = detail::isSingleFloat(a) || detail::isSingleFloat(b);
-    Value Aw = numkit::widenSingleToDouble(a, mr);
-    Value Bw = numkit::widenSingleToDouble(b, mr);
-
+    Value Aw = a;
     if (optUT) Aw = triu(Aw, Value::scalar(0.0, mr), mr);
     else if (optLT) Aw = tril(Aw, Value::scalar(0.0, mr), mr);
     if (optTransA) Aw = pagectranspose(Aw, mr);
@@ -141,30 +139,53 @@ void linsolve(const Value &a, const Value &b, const Value &opts,
     Value X;
     if (m == 0u || n == 0u || nrhs == 0u) {
         X = Value::matrix(n, nrhs, wantSingle ? ValueType::SINGLE : ValueType::DOUBLE, mr);
-    } else if (Aw.isComplex() || Bw.isComplex()) {
+    } else if (Aw.isComplex() || b.isComplex()) {
         if (m < n) {
             throw Error("linsolve: complex wide matrices (m < n) deferred",
                         0, 0, "linsolve", "", "numkit:linsolve:wide");
         }
         keel::ArenaTemp scratch = keel::get_scratch(mr);
-        keel::Array<keel::c64> A_buf = Aw.toComplexArray(scratch.allocator());
-        keel::Array<keel::c64> B_buf = Bw.toComplexArray(scratch.allocator());
-
-        Value out = Value::complexMatrix(n, nrhs, mr);
-        if (!keel::linalg::lapack::la_solve(m, n, nrhs, A_buf.data(), m, B_buf.data(), m,
-                                            out.complexDataMut(), n, mr)) {
+        if (wantSingle) {
+            auto av = Aw.viewComplexSingle(scratch);
+            auto bv = b.viewComplexSingle(scratch);
+            Value out = Value::complexSingleMatrixUninit(n, nrhs, mr);
+            if (!keel::linalg::lapack::la_solve(m, n, nrhs, av.data(), m, bv.data(), m,
+                                                out.complexSingleDataMut(), n, scratch.allocator())) {
+                throw Error("linsolve: A is singular or rank-deficient",
+                            0, 0, "linsolve", "", "numkit:linsolve:singular");
+            }
+            X = numkit::narrowComplexIfReal(out, mr);
+        } else {
+            keel::Array<keel::c64> A_buf = Aw.toComplexArray(scratch.allocator());
+            keel::Array<keel::c64> B_buf = b.toComplexArray(scratch.allocator());
+            Value out = Value::complexMatrixUninit(n, nrhs, mr);
+            if (!keel::linalg::lapack::la_solve(m, n, nrhs, A_buf.data(), m, B_buf.data(), m,
+                                                out.complexDataMut(), n, scratch.allocator())) {
+                throw Error("linsolve: A is singular or rank-deficient",
+                            0, 0, "linsolve", "", "numkit:linsolve:singular");
+            }
+            X = numkit::narrowComplexIfReal(out, mr);
+        }
+    } else if (wantSingle) {
+        keel::ArenaTemp scratch = keel::get_scratch(mr);
+        auto av = Aw.viewSingle(scratch);
+        auto bv = b.viewSingle(scratch);
+        auto out = Value::matrixUninit(n, nrhs, ValueType::SINGLE, mr);
+        if (!keel::linalg::lapack::la_solve(m, n, nrhs, av.data(), m, bv.data(), m,
+                                            out.singleDataMut(), n, scratch.allocator()))
             throw Error("linsolve: A is singular or rank-deficient",
                         0, 0, "linsolve", "", "numkit:linsolve:singular");
-        }
-        X = numkit::narrowDoubleToSingleIf(numkit::narrowComplexIfReal(out, mr), wantSingle, mr);
+        X = keel::move(out);
     } else {
         keel::ArenaTemp scratch = keel::get_scratch(mr);
-        auto out = Value::matrix(n, nrhs, ValueType::DOUBLE, mr);
-        if (!keel::linalg::lapack::la_solve(m, n, nrhs, Aw.doubleData(), m, Bw.doubleData(), m,
+        auto av = Aw.viewDouble(scratch);
+        auto bv = b.viewDouble(scratch);
+        auto out = Value::matrixUninit(n, nrhs, ValueType::DOUBLE, mr);
+        if (!keel::linalg::lapack::la_solve(m, n, nrhs, av.data(), m, bv.data(), m,
                                             out.doubleDataMut(), n, scratch.allocator()))
             throw Error("linsolve: A is singular or rank-deficient",
                         0, 0, "linsolve", "", "numkit:linsolve:singular");
-        X = numkit::narrowDoubleToSingleIf(out, wantSingle, mr);
+        X = keel::move(out);
     }
 
     if (!outs.empty()) outs[0] = keel::move(X);
