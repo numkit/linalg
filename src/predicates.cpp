@@ -52,7 +52,7 @@ keel::Pair<keel::i64, keel::i64> bandwidthImpl(const Value &A)
         : keel::linalg::matrix_bandwidth(coerce::viewMatDouble(A, scratch));
 }
 
-bool parseSkewOpt(const Value &v, const char *who)
+bool parseSkewOpt(const Value &v, keel::StringRef who)
 {
     if (v.isUnset()) return false;
     if (!v.isText())

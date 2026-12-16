@@ -69,7 +69,7 @@ Value squareSolve(const T *aPtr, const T *bPtr, keel::usize n, keel::usize k,
     return x;
 }
 
-inline void rejectIntegerMatrixOperand(const Value &op, const char *opname)
+inline void rejectIntegerMatrixOperand(const Value &op, keel::StringRef opname)
 {
     const ValueType t = op.type();
     if (!isIntegerType(t))
@@ -82,7 +82,7 @@ inline void rejectIntegerMatrixOperand(const Value &op, const char *opname)
                 keel::format("numkit:{}:integerUnsupported", opname));
 }
 
-Value matrixSolve(const Value &a, const Value &b, const char *opname, keel::Allocator *mr)
+Value matrixSolve(const Value &a, const Value &b, keel::StringRef opname, keel::Allocator *mr)
 {
     rejectIntegerMatrixOperand(a, opname);
     rejectIntegerMatrixOperand(b, opname);

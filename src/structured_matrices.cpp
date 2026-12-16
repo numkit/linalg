@@ -34,7 +34,7 @@ inline keel::MutMatRef<T> mutMatView(T *ptr, keel::usize r, keel::usize c) noexc
     return keel::MutMatRef<T>(keel::MutArrayRef<T>(ptr, r * c), r, c);
 }
 
-inline keel::usize parseNonNegIntSize(const Value &nVal, const char *fn)
+inline keel::usize parseNonNegIntSize(const Value &nVal, keel::StringRef fn)
 {
     if (!nVal.isScalar() || nVal.isComplex())
         throw Error(keel::format("{}: N must be a non-negative integer", fn),
@@ -46,7 +46,7 @@ inline keel::usize parseNonNegIntSize(const Value &nVal, const char *fn)
     return keel::as<keel::usize>(nd);
 }
 
-inline Value trilTriuImpl(const Value &x, keel::i32 k, bool isLower, const char *fn, keel::Allocator *mr)
+inline Value trilTriuImpl(const Value &x, keel::i32 k, bool isLower, keel::StringRef fn, keel::Allocator *mr)
 {
     const ValueType t = x.type();
     if (t == ValueType::CELL || t == ValueType::STRUCT || t == ValueType::STRING
@@ -71,7 +71,7 @@ inline Value trilTriuImpl(const Value &x, keel::i32 k, bool isLower, const char 
     });
 }
 
-inline Value applyFloatClassname(Value m, const Value &clsVal, const char *fn, keel::Allocator *mr)
+inline Value applyFloatClassname(Value m, const Value &clsVal, keel::StringRef fn, keel::Allocator *mr)
 {
     if (clsVal.isUnset()) return m;
     if (!clsVal.isText() || (clsVal.isString() && !clsVal.isScalar()))

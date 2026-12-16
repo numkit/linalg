@@ -135,7 +135,7 @@ void registerOperatorHooks(PluginContext &ctx);
 void registerDecomposition(PluginContext &ctx);
 
 // Shared decomposition internals (decomposition_class.cpp <-> decomposition_ops.cpp).
-inline constexpr const char *kDecompClass = "decomposition";
+inline constexpr keel::StringRef kDecompClass = "decomposition";
 
 struct DecompositionPayload final : NativePayload {
     keel::Arc<const keel::linalg::DecompFactors> factors;
@@ -162,8 +162,8 @@ inline keel::Allocator *decompCtxAllocator(CallContext &ctx) noexcept
     return ctx.engine ? ctx.engine->allocator() : keel::default_allocator();
 }
 
-const DecompositionPayload &requireDecompConst(const Value &v, const char *caller);
-DecompositionPayload &requireDecompMut(Value &v, const char *caller);
+const DecompositionPayload &requireDecompConst(const Value &v, keel::StringRef caller);
+DecompositionPayload &requireDecompMut(Value &v, keel::StringRef caller);
 bool isDecompObject(const Value &v) noexcept;
 Value makeDecompValue(keel::Arc<DecompositionPayload> payload, keel::Allocator *mr);
 Value cloneDecompWithChanges(const DecompositionPayload &src, bool isConjTrans,
@@ -171,7 +171,7 @@ Value cloneDecompWithChanges(const DecompositionPayload &src, bool isConjTrans,
                              bool checkCondition, keel::Allocator *mr);
 Value doDecompMldivide(const Value &lhs, const Value &rhs, CallContext &ctx);
 Value doDecompMrdivide(const Value &lhs, const Value &rhs, CallContext &ctx);
-Value doDecompScaleMul(const Value &lhs, const Value &rhs, const char *caller, CallContext &ctx);
+Value doDecompScaleMul(const Value &lhs, const Value &rhs, keel::StringRef caller, CallContext &ctx);
 Value doDecompRdivide(const Value &lhs, const Value &rhs, CallContext &ctx);
 Value doDecompLdivide(const Value &lhs, const Value &rhs, CallContext &ctx);
 

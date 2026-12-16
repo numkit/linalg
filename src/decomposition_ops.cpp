@@ -24,7 +24,7 @@ namespace numkit::linalg::detail {
 using keel::linalg::DecompFactors;
 using keel::linalg::DecompKind;
 
-const DecompositionPayload &requireDecompConst(const Value &v, const char *caller)
+const DecompositionPayload &requireDecompConst(const Value &v, keel::StringRef caller)
 {
     if (v.isObject() && numkit::objects::classNameRef(v) == kDecompClass) {
         if (const auto *st = numkit::objects::stateConst(v); st && st->native)
@@ -34,7 +34,7 @@ const DecompositionPayload &requireDecompConst(const Value &v, const char *calle
     throw Error(msg.c_str(), 0, 0, caller, "", "numkit:decomposition:InvalidObject");
 }
 
-DecompositionPayload &requireDecompMut(Value &v, const char *caller)
+DecompositionPayload &requireDecompMut(Value &v, keel::StringRef caller)
 {
     if (v.isObject() && numkit::objects::classNameRef(v) == kDecompClass) {
         if (auto *st = numkit::objects::stateMut(v); st && st->native)
@@ -185,7 +185,7 @@ Value conjTransposeMatrix(const Value &m, keel::Allocator *mr)
     return out;
 }
 
-void validateRhsMatrix(const Value &b, const char *caller)
+void validateRhsMatrix(const Value &b, keel::StringRef caller)
 {
     if (isDecompObject(b)) {
         auto msg = keel::format("{}: cannot divide a decomposition by another decomposition", caller);
@@ -202,7 +202,7 @@ void validateRhsMatrix(const Value &b, const char *caller)
 }
 
 void extractScaleScalar(const Value &s, keel::c64 &valOut, bool &isComplexOut,
-                        const char *caller, const char *errId)
+                        keel::StringRef caller, keel::StringRef errId)
 {
     if (isDecompObject(s) || (!s.isNumeric() && !s.isLogical()) || s.numel() != 1u) {
         auto msg = keel::format("{}: decomposition scaling requires a numeric scalar", caller);
@@ -279,7 +279,7 @@ Value doDecompMrdivide(const Value &lhs, const Value &rhs, CallContext &ctx)
     return x;
 }
 
-Value doDecompScaleMul(const Value &lhs, const Value &rhs, const char *caller, CallContext &ctx)
+Value doDecompScaleMul(const Value &lhs, const Value &rhs, keel::StringRef caller, CallContext &ctx)
 {
     const bool lhsIsD = isDecompObject(lhs);
     if (lhsIsD && isDecompObject(rhs)) {

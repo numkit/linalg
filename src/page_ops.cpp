@@ -77,7 +77,7 @@ inline keel::linalg::MatrixTranspose toPageBlasTrans(TranspOp tr) noexcept
     }
 }
 
-inline TranspOp parsePageTranspFlag(const Value &v, const char *who)
+inline TranspOp parsePageTranspFlag(const Value &v, keel::StringRef who)
 {
     if (!v.isText())
         throw Error(keel::format("{}: transpose flag must be a string", who),
@@ -93,7 +93,7 @@ inline TranspOp parsePageTranspFlag(const Value &v, const char *who)
 }
 
 inline Dims computeBroadcastBatchDims(const Dims &xd, const Dims &yd,
-                                      keel::usize M, keel::usize N, const char *who,
+                                      keel::usize M, keel::usize N, keel::StringRef who,
                                       keel::usize *xBatch, keel::usize *yBatch,
                                       keel::usize *outBatch, keel::i32 &outBatchNd,
                                       keel::usize &batchN)
@@ -186,7 +186,7 @@ Value pagemtimesImpl(const Value &x, TranspOp tx, const Value &y, TranspOp ty, k
 }
 
 keel::Tuple<keel::usize, keel::usize, keel::usize>
-pageShape(const Value &A, const char *who)
+pageShape(const Value &A, keel::StringRef who)
 {
     const keel::i32 nd = A.dims().ndim();
     if (nd < 2 || nd > 3)
@@ -206,7 +206,7 @@ Value makePageOutput(keel::usize m, keel::usize n, keel::usize pages, bool input
     return Value::matrix3d(m, n, pages, vt, mr);
 }
 
-void checkPagePair(const Value &A, const Value &B, const char *who, keel::usize &pages)
+void checkPagePair(const Value &A, const Value &B, keel::StringRef who, keel::usize &pages)
 {
     const keel::i32 nda = A.dims().ndim();
     const keel::i32 ndb = B.dims().ndim();

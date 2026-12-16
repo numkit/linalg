@@ -33,7 +33,7 @@ using keel::linalg::DecompKind;
 using keel::linalg::DecompStatus;
 using keel::linalg::DecompTriFlag;
 
-const char *kindName(DecompKind k) noexcept
+keel::StringRef kindName(DecompKind k) noexcept
 {
     switch (k) {
     case DecompKind::LU:                 return "lu";
@@ -138,7 +138,7 @@ bool isKnownOptionName(keel::StringRef s) noexcept
         "LDLPivotTolerance", "LUPivotTolerance"});
 }
 
-bool extractLogicalScalar(const Value &v, const char *optName, const char *caller)
+bool extractLogicalScalar(const Value &v, keel::StringRef optName, keel::StringRef caller)
 {
     if (v.numel() != 1u) {
         auto msg = keel::format("{}: '{}' must be a scalar logical value", caller, optName);
@@ -158,8 +158,8 @@ bool extractLogicalScalar(const Value &v, const char *optName, const char *calle
     throw Error(msg.c_str(), 0, 0, caller, "", "numkit:decomposition:InvalidOption");
 }
 
-keel::f64 extractRealScalarOption(const Value &v, const char *optName,
-                                  keel::f64 lo, keel::f64 hi, const char *caller)
+keel::f64 extractRealScalarOption(const Value &v, keel::StringRef optName,
+                                  keel::f64 lo, keel::f64 hi, keel::StringRef caller)
 {
     if (v.numel() != 1u || !v.isNumeric() || v.isComplex()) {
         auto msg = keel::format("{}: '{}' must be a real numeric scalar", caller, optName);
@@ -489,16 +489,16 @@ void registerDecomposition(PluginContext &ctx)
     cls.propSet = &propSetDecomp;
     cls.dispText = &dispDecomp;
 
-    constexpr const char *kProps[] = {
+    constexpr keel::StringRef kProps[] = {
         "Type", "ScaleFactor", "IsSparse", "IsReal",
         "MatrixSize", "IsConjugateTransposed", "Datatype", "CheckCondition",
     };
-    keel::for_each(keel::ArrayRef<const char *>(kProps), [&](const char *pn) {
+    keel::for_each(keel::ArrayRef<keel::StringRef>(kProps), [&](keel::StringRef pn) {
         cls.propNames.push_back(keel::String(pn));
         PropMeta pm;
         pm.name = keel::String(pn);
         pm.getAccess = keel::String("public");
-        pm.setAccess = keel::String((keel::StringRef(pn) == "CheckCondition") ? "public" : "private");
+        pm.setAccess = keel::String((pn == "CheckCondition") ? "public" : "private");
         cls.propMeta.push_back(keel::move(pm));
     });
 
@@ -575,12 +575,12 @@ void registerDecomposition(PluginContext &ctx)
             outs[0] = doDecompLdivide(self, args[0], c);
         });
 
-    constexpr const char *kMethods[] = {
+    constexpr keel::StringRef kMethods[] = {
         "rcond", "rank", "isIllConditioned",
         "mldivide", "mrdivide", "mtimes", "times", "rdivide", "ldivide",
         "ctranspose", "transpose", "uminus", "uplus",
     };
-    keel::for_each(keel::ArrayRef<const char *>(kMethods), [&](const char *mn) {
+    keel::for_each(keel::ArrayRef<keel::StringRef>(kMethods), [&](keel::StringRef mn) {
         MethodMeta mm;
         mm.name = keel::String(mn);
         cls.methodMeta.push_back(keel::move(mm));
