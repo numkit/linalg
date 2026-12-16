@@ -35,10 +35,7 @@ Value buildDiagRect(const typename keel::linalg::ScalarTraits<T>::RealType *sigm
 {
     using R = typename keel::linalg::ScalarTraits<T>::RealType;
     Value S = createMatrixTyped<R>(rows, cols, mr);
-    R *sd = S.dataMut<R>();
-    for (keel::usize i = 0u; i < k; ++i) {
-        sd[i + i * rows] = sigma[i];
-    }
+    keel::linalg::lapack::scatter_diag_rect(sigma, k, S.dataMut<R>(), rows, cols);
     return S;
 }
 
@@ -68,50 +65,24 @@ lu_decompose_impl(const Value &A, keel::i32 permMode, keel::Allocator *mr)
 
     Value Lout = createMatrixTyped<T>(m, k, mr);
     Value Uout = createMatrixTyped<T>(k, n, mr);
-    T *Lptr = Lout.dataMut<T>();
-    T *Uptr = Uout.dataMut<T>();
-
-    for (keel::usize j = 0u; j < n; ++j) {
-        const keel::usize iMax = keel::min(j + 1u, k);
-        keel::copy_n(LU.data() + j * m, iMax, Uptr + j * k);
-    }
-
     keel::Array<keel::usize> perm(m, scratch.allocator());
-    for (keel::usize i = 0u; i < m; ++i) perm[i] = i;
-    for (keel::usize j = 0u; j < k; ++j) {
-        const keel::usize pj = keel::as<keel::usize>(piv[j]);
-        if (pj < m) keel::swap(perm[j], perm[pj]);
-    }
 
     if (permMode == 2) {
-        // Apply P^T directly onto L in O(m * k), bypassing O(m^2) P allocation and O(m^3) GEMM.
-        for (keel::usize j = 0u; j < k; ++j) {
-            T *dstCol = Lptr + j * m;
-            const T *srcCol = LU.data() + j * m;
-            dstCol[perm[j]] = T(1);
-            for (keel::usize i = j + 1u; i < m; ++i) {
-                dstCol[perm[i]] = srcCol[i];
-            }
-        }
+        keel::linalg::lapack::lu_unpack<T>(
+            m, n, LU.data(), m, piv.data(), 2,
+            Lout.dataMut<T>(), m, Uout.dataMut<T>(), k,
+            perm.data(), nullptr, nullptr);
         return keel::make_tuple(numkit::coerce::narrowComplex(Lout, mr),
                                 numkit::coerce::narrowComplex(Uout, mr),
                                 Value());
     }
 
-    for (keel::usize j = 0u; j < k; ++j) {
-        T *dstCol = Lptr + j * m;
-        dstCol[j] = T(1);
-        if (j + 1u < m) {
-            keel::copy_n(LU.data() + j * m + j + 1u, m - j - 1u, dstCol + j + 1u);
-        }
-    }
-
     if (permMode == 1) {
         Value pVec = Value::matrixUninit(1u, m, ValueType::DOUBLE, mr);
-        keel::f64 *pd = pVec.dataMut<keel::f64>();
-        for (keel::usize i = 0u; i < m; ++i) {
-            pd[i] = keel::as<keel::f64>(perm[i] + 1u);
-        }
+        keel::linalg::lapack::lu_unpack<T>(
+            m, n, LU.data(), m, piv.data(), 1,
+            Lout.dataMut<T>(), m, Uout.dataMut<T>(), k,
+            perm.data(), pVec.dataMut<keel::f64>(), nullptr);
         return keel::make_tuple(numkit::coerce::narrowComplex(Lout, mr),
                                 numkit::coerce::narrowComplex(Uout, mr),
                                 keel::move(pVec));
@@ -119,10 +90,10 @@ lu_decompose_impl(const Value &A, keel::i32 permMode, keel::Allocator *mr)
 
     using PReal = typename keel::linalg::ScalarTraits<T>::RealType;
     Value Pout = createMatrixTyped<PReal>(m, m, mr);
-    PReal *Pptr = Pout.dataMut<PReal>();
-    for (keel::usize i = 0u; i < m; ++i) {
-        Pptr[i + perm[i] * m] = PReal(1);
-    }
+    keel::linalg::lapack::lu_unpack<T>(
+        m, n, LU.data(), m, piv.data(), 0,
+        Lout.dataMut<T>(), m, Uout.dataMut<T>(), k,
+        perm.data(), nullptr, Pout.dataMut<PReal>());
     return keel::make_tuple(numkit::coerce::narrowComplex(Lout, mr),
                             numkit::coerce::narrowComplex(Uout, mr),
                             keel::move(Pout));
@@ -244,58 +215,26 @@ void chol_typed(const Value &a, keel::usize n, bool lower, keel::MutArrayRef<Val
                 keel::Allocator *mr)
 {
     const T *src = a.data<T>();
-    Value R = createMatrixUninitTyped<T>(n, n, mr);
-    T *dst = R.dataMut<T>();
-
-    if constexpr (keel::IsSame<T, keel::c32> || keel::IsSame<T, keel::c64>) {
-        using RealT = typename keel::linalg::ScalarTraits<T>::RealType;
-        const RealT imagTol = keel::IsSame<T, keel::c32> ? RealT(1e-5) : RealT(1e-11);
-        for (keel::usize col = 0u; col < n; ++col) {
-            if (keel::abs(src[col + col * n].imag()) > imagTol) {
-                if (outs.size() < 2u)
-                    throw Error("chol: matrix is not positive-definite",
-                                0, 0, "chol", "", "numkit:chol:notPosDef");
-                const keel::usize k = col;
-                Value sub = (k > 0u) ? createMatrixTyped<T>(k, k, mr) : createMatrixTyped<T>(0u, 0u, mr);
-                for (keel::usize c = 0u; c < k; ++c) {
-                    if (lower) {
-                        keel::copy_n(src + c + c * n, k - c, sub.dataMut<T>() + c + c * k);
-                    } else {
-                        keel::copy_n(src + c * n, c + 1u, sub.dataMut<T>() + c * k);
-                    }
-                }
-                outs[0] = numkit::coerce::narrowComplex(sub, mr);
-                outs[1] = Value::scalar(keel::as<keel::f64>(col + 1u), mr);
-                return;
-            }
-        }
-    }
-
-    auto fillCol = [&](keel::usize col) noexcept {
-        if (lower) {
-            if (col > 0u) keel::mem_set(dst + col * n, 0, col * sizeof(T));
-            keel::mem_copy(dst + col + col * n, src + col + col * n, (n - col) * sizeof(T));
-        } else {
-            keel::mem_copy(dst + col * n, src + col * n, (col + 1u) * sizeof(T));
-            if (col + 1u < n) keel::mem_set(dst + col + 1u + col * n, 0, (n - col - 1u) * sizeof(T));
-        }
-    };
-    if (n >= 192u) {
-        keel::Atomic<keel::usize> nextCol{0u};
-        keel::parallel_team(0u, [&](keel::u32, keel::u32, keel::TeamBarrier &) noexcept {
-            for (;;) {
-                const keel::usize cb = nextCol.fetch_add(16u, keel::MemoryOrder::Relaxed);
-                if (cb >= n) break;
-                const keel::usize ce = keel::min(cb + 16u, n);
-                for (keel::usize col = cb; col < ce; ++col) fillCol(col);
-            }
-        });
-    } else {
-        for (keel::usize col = 0u; col < n; ++col) fillCol(col);
-    }
-
     const keel::linalg::MatrixUplo uplo =
         lower ? keel::linalg::MatrixUplo::Lower : keel::linalg::MatrixUplo::Upper;
+
+    if (const keel::usize diagFail = keel::linalg::lapack::cholesky_hermitian_diag_fail<T>(n, src, n);
+        diagFail != 0u) {
+        if (outs.size() < 2u)
+            throw Error("chol: matrix is not positive-definite",
+                        0, 0, "chol", "", "numkit:chol:notPosDef");
+        const keel::usize k = diagFail - 1u;
+        Value sub = (k > 0u) ? createMatrixTyped<T>(k, k, mr) : createMatrixTyped<T>(0u, 0u, mr);
+        keel::linalg::lapack::copy_triangle_zero_other<T>(uplo, k, src, n, sub.dataMut<T>(), k);
+        outs[0] = numkit::coerce::narrowComplex(sub, mr);
+        outs[1] = Value::scalar(keel::as<keel::f64>(diagFail), mr);
+        return;
+    }
+
+    Value R = createMatrixUninitTyped<T>(n, n, mr);
+    T *dst = R.dataMut<T>();
+    keel::linalg::lapack::copy_triangle_zero_other<T>(uplo, n, src, n, dst, n);
+
     const keel::usize fail = keel::linalg::lapack::cholesky_factor<T>(uplo, n, dst, n);
     if (fail != 0u) {
         if (outs.size() < 2u)
@@ -691,18 +630,6 @@ void qr(const Value &a, const Value &opt1, const Value &opt2,
         outs[0] = keel::move(Q);
         outs[1] = keel::move(R);
         outs[2] = fromPerm0(perm.as_ref(), !vectorP, detail::isSingleFloat(a), mr);
-        return;
-    }
-
-    if (a.isSparse()) {
-        if (outs.size() >= 2u) {
-            Value pOut, qOut;
-            numkit::sparseLu(a, outs.size(), outs[0], outs[1], pOut, qOut, vectorP, mr);
-            if (outs.size() >= 3u) outs[2] = keel::move(pOut);
-            if (outs.size() >= 4u) outs[3] = keel::move(qOut);
-        } else if (!outs.empty()) {
-            outs[0] = detail::lu_combined(toFull(a, mr), mr);
-        }
         return;
     }
 
