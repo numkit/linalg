@@ -162,7 +162,7 @@ Value pagemtimesImpl(const Value &x, TranspOp tx, const Value &y, TranspOp ty, k
         return Value::forDims(outDimsObj, pagemtimesElemType<T>(), mr);
 
     auto z = Value::forDimsUninit(outDimsObj, pagemtimesElemType<T>(), mr);
-    T *zData = z.dataMut<T>();
+    T *zData = z.template dataMut<T>();
 
     keel::ArenaTemp viewScratch = keel::get_scratch(mr);
     auto getTypedPtr = [&](const Value &v) -> const T * {

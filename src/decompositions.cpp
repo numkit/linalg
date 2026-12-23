@@ -132,8 +132,8 @@ keel::Tuple<Value, Value> qr_decompose_typed(const Value &A, keel::usize m, keel
     auto R = createMatrixTyped<T>(m, n, mr);
     keel::discard(keel::linalg::qr_householder(
         keel::MatRef<T>({A.data<T>(), m * n}, m, n),
-        keel::MutMatRef<T>({Q.dataMut<T>(), m * m}, m, m),
-        keel::MutMatRef<T>({R.dataMut<T>(), m * n}, m, n),
+        keel::MutMatRef<T>({Q.template dataMut<T>(), m * m}, m, m),
+        keel::MutMatRef<T>({R.template dataMut<T>(), m * n}, m, n),
         mr));
     return keel::make_tuple(numkit::coerce::narrowComplex(Q, mr), numkit::coerce::narrowComplex(R, mr));
 }
@@ -145,7 +145,7 @@ Value qr_R_only_typed(const Value &A, keel::usize m, keel::usize n, keel::Alloca
     keel::discard(keel::linalg::qr_householder(
         keel::MatRef<T>({A.data<T>(), m * n}, m, n),
         keel::MutMatRef<T>{},
-        keel::MutMatRef<T>({R.dataMut<T>(), m * n}, m, n),
+        keel::MutMatRef<T>({R.template dataMut<T>(), m * n}, m, n),
         mr));
     return numkit::coerce::narrowComplex(R, mr);
 }
@@ -158,8 +158,8 @@ keel::Tuple<Value, Value> qr_pivoted_typed(const Value &A, keel::usize m, keel::
     auto R = createMatrixTyped<T>(m, n, mr);
     keel::discard(keel::linalg::qr_pivoted(
         keel::MatRef<T>({A.data<T>(), m * n}, m, n),
-        keel::MutMatRef<T>({Q.dataMut<T>(), m * m}, m, m),
-        keel::MutMatRef<T>({R.dataMut<T>(), m * n}, m, n),
+        keel::MutMatRef<T>({Q.template dataMut<T>(), m * m}, m, m),
+        keel::MutMatRef<T>({R.template dataMut<T>(), m * n}, m, n),
         keel::MutArrayRef<keel::usize>(perm.data(), n),
         mr));
     return keel::make_tuple(numkit::coerce::narrowComplex(Q, mr), numkit::coerce::narrowComplex(R, mr));
