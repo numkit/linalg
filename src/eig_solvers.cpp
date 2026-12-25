@@ -47,43 +47,6 @@ Value eigValuesAuto(const Value &M, keel::Allocator *mr)
                                                : detail::eig_general_values(M, mr);
 }
 
-keel::Tuple<Value, Value> eigVDAuto(const Value &M, keel::Allocator *mr)
-{
-    if (M.isComplex())
-        return detail::eig_general_VD(M, mr);
-    return detail::isSymmetricApprox(M, 1e-10) ? detail::eig_symmetric(M, mr)
-                                               : detail::eig_general_VD(M, mr);
-}
-
-Value leftEigenvectors(const Value &M, const Value &D, keel::Allocator *mr)
-{
-    const keel::usize n = keel::as<keel::usize>(M.dims().dim(0));
-    if (n == 0u)
-        return Value::matrix(0u, 0u, M.type() == ValueType::SINGLE ? ValueType::SINGLE : ValueType::DOUBLE, mr);
-
-    keel::ArenaTemp scratch = keel::get_scratch(mr);
-    Value Mt = Value::matrixUninit(n, n, ValueType::DOUBLE, scratch.allocator());
-    if (!keel::linalg::transpose(
-             coerce::viewMatDouble(M, scratch),
-             keel::MutMatRef<keel::f64>({Mt.dataMut<keel::f64>(), n * n}, n, n)).is_ok()) {
-        throw Error("eig: failed to transpose matrix",
-                    0, 0, "eig", "", "numkit:eig:transposeFailed");
-    }
-
-    auto [VL, DL] = eigVDAuto(Mt, mr);
-    const keel::ArrayRef<keel::f64> dRight = coerce::viewDouble(diagCol(D, scratch.allocator()), scratch);
-    const keel::ArrayRef<keel::f64> dLeft = coerce::viewDouble(diagCol(DL, scratch.allocator()), scratch);
-
-    Value W = Value::matrix(n, n, ValueType::DOUBLE, mr);
-    keel::linalg::match_and_normalize_left_eigvecs(
-        coerce::viewMatDouble(VL, scratch),
-        dRight,
-        dLeft,
-        keel::MutMatRef<keel::f64>({W.dataMut<keel::f64>(), n * n}, n, n),
-        scratch.allocator());
-    return numkit::coerce::narrowDoubleToSingleIf(W, M.type() == ValueType::SINGLE, mr);
-}
-
 keel::Tuple<Value, Value> eig_general_VDW(const Value &A, bool wantW, Value *wOut, keel::Allocator *mr)
 {
     argcheck::requireFloat(A, "eig", "A", 1);
